@@ -503,3 +503,8 @@ canvas.ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
 .bx{border:0;background:none;font-size:1.2em;line-height:1;padding:0 0 0 6px;cursor:pointer;color:#666}
 .bx:hover{color:#000}
 .jbtns{display:flex;flex-wrap:wrap;gap:8px}
+/* main page for people who aren't signed in: join box first */
+.jhead{font-size:22px;margin:28px 0 12px}
+.jform{max-width:340px;margin:0 auto}
+.jform input{text-transform:uppercase;letter-spacing:.15em;font-weight:700;text-align:center}
+.presenter{margin-top:40px;padding-top:20px;border-top:1px solid var(--line)}
