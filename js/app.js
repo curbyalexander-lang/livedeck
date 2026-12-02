@@ -35,9 +35,17 @@ async function route() {
 }
 
 function signIn() {
-  root.innerHTML = `<div class="page narrow center"><h1>LiveDeck</h1><p>Sign in to build and present your decks.</p>
-  <button class="btn primary big" id="si">Sign in with Google</button><p class="err" id="err"></p>
-  <p class="muted">Joining a presentation? <a href="#join">Enter a code</a></p></div>`;
+  // Students who reach the site's main address (e.g. through a short link) see the join box first.
+  root.innerHTML = `<div class="page narrow center"><h1>LiveDeck</h1>
+  <h2 class="jhead">Join a presentation</h2>
+  <form id="jf" class="wordrow jform"><input id="jc" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="Code" aria-label="Session code"><button class="pbtn">Join</button></form>
+  <p class="hint" id="jm">Enter the 5-character code on the screen.</p>
+  <div class="presenter"><p class="muted">Presenting? Sign in to build and present your decks.</p>
+  <button class="btn" id="si">Sign in with Google</button><p class="err" id="err"></p></div></div>`;
+  document.getElementById('jf').onsubmit = e => {
+    e.preventDefault(); const c = document.getElementById('jc').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length === 5) location.hash = '#join-' + c; else document.getElementById('jm').textContent = 'Codes are 5 letters or numbers.';
+  };
   document.getElementById('si').onclick = async () => {
     try { await store.signIn(); route(); }
     catch (e) { document.getElementById('err').textContent = e.code === 'auth/unauthorized-domain' ? 'This web address is not on your Firebase Authorized domains list yet (see README).' : (e.message || 'Sign-in failed.'); }
