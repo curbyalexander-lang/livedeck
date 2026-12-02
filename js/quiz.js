@@ -38,10 +38,10 @@ export function quizTypes({ F, esc, rows }) {
 
   // ---------- Quiz (multiple choice) ----------
   const quiz = {
-    label: 'Quiz', group: 'Quiz', blurb: 'Multiple choice with a correct answer (or several)', interactive: true,
+    label: 'Multiple choice', group: 'Quiz', blurb: 'Everyone picks one answer; mark the correct one', interactive: true,
     defaults: { prompt: 'Which one is correct?', choices: [{ text: 'Option A', ok: true }, { text: 'Option B', ok: false }, { text: 'Option C', ok: false }, { text: 'Option D', ok: false }], multi: 'one' },
     fields: [F('prompt', 'Question'), { k: 'choices', label: 'Choices', type: 'rows', max: 8, addLabel: 'Add choice', hint: 'Tick the correct choice(s). They are marked when you reveal results.', cols: [{ k: 'text', ph: 'Choice' }, { k: 'ok', type: 'check', label: 'Correct' }] },
-      F('multi', 'Answers allowed', 'select', '', [['one', 'Pick one'], ['many', 'Select all that apply']])],
+    ],
     valid(s, v) { const n = R(s.choices, 8).length; if (s.multi === 'many') return Array.isArray(v) && new Set(v).size === v.length && v.every(x => Number.isInteger(x) && x >= 0 && x < n); return Number.isInteger(v) && v >= 0 && v < n; },
     sim(s, rnd) { const c = R(s.choices, 8), right = c.map((x, i) => x.ok ? i : -1).filter(i => i >= 0); if (s.multi === 'many') { return c.map((x, i) => (x.ok ? rnd() < 0.8 : rnd() < 0.2) ? i : -1).filter(i => i >= 0); } return rnd() < 0.6 && right.length ? right[0] : Math.floor(rnd() * c.length); },
     stat(s, v) { const c = R(s.choices, 8); if (!c.some(x => x.ok) || !v.length) return ''; const ok = v.filter(a => s.multi === 'many' ? c.every((x, i) => !!x.ok === a.includes(i)) : c[a] && c[a].ok).length; return ` · ${pct(ok, v.length)}% got it right`; },
@@ -58,6 +58,16 @@ export function quizTypes({ F, esc, rows }) {
     },
     describe: (s, v) => (Array.isArray(v) ? v : [v]).map(i => LET[i]).join(', ')
   };
+
+  // ---------- Multiple select (select all that apply) ----------
+  // The same as multiple choice, except every slide of this type lets people pick several answers.
+  const many = f => (s, ...a) => f({ ...s, multi: 'many' }, ...a);
+  const multiselect = {
+    ...quiz, label: 'Multiple select', blurb: 'Everyone selects all answers that apply; mark every correct one',
+    defaults: { prompt: 'Select all that apply', choices: [{ text: 'Option A', ok: true }, { text: 'Option B', ok: false }, { text: 'Option C', ok: true }, { text: 'Option D', ok: false }] },
+    fields: [F('prompt', 'Question'), { k: 'choices', label: 'Choices', type: 'rows', max: 8, addLabel: 'Add choice', hint: 'Tick every correct choice. Someone counts as right only if they pick all the correct ones and none of the others.', cols: [{ k: 'text', ph: 'Choice' }, { k: 'ok', type: 'check', label: 'Correct' }] }]
+  };
+  for (const k of ['valid', 'sim', 'stat', 'viz', 'still', 'mount', 'describe']) multiselect[k] = many(quiz[k]);
 
   // ---------- Matching ----------
   const match = {
@@ -183,5 +193,5 @@ export function quizTypes({ F, esc, rows }) {
     }
   };
 
-  return { truefalse: tf, quiz, match, hotspot, sort, open, estimate };
+  return { truefalse: tf, quiz, multiselect, match, hotspot, sort, open, estimate };
 }
