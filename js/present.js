@@ -43,11 +43,11 @@ export async function display(root, store, { deckId, code }) {
 
   root.innerHTML = `<div class="pres">
   <div class="stage" id="stage"><div id="slotwrap"><div id="slot"></div><div class="inkhost" id="inkhost"></div></div>
-    <button class="badge" id="badge" title="Click to hide">Join: <b>${esc(shortBase)}</b> · code <b>${code}</b></button>
+    <div class="badge" id="badge">Join: <a href="${esc(joinUrl)}" target="_blank" rel="noopener" title="Opens the join page with this session's code">${esc(shortBase)}</a> · code <b>${code}</b><button class="bx" id="bhide" aria-label="Hide the join reminder" title="Hide">×</button></div>
     <div class="joinov" id="joinov"><div class="jbox"><div class="qr">${qrSvg(joinUrl)}</div><div class="jtext">
-      <p class="jl">On your phone, scan the code or go to</p><p class="jurl">${esc(shortBase)}</p>
+      <p class="jl">On your phone, scan the code or go to</p><p class="jurl"><a href="${esc(joinUrl)}" target="_blank" rel="noopener" title="Opens the join page with this session's code">${esc(shortBase)}</a></p>
       <p class="jl">and enter</p><p class="jcode">${code}</p><p class="jcount" id="jcount"></p>
-      <button class="btn" id="jclose">Start</button></div></div></div>
+      <div class="jbtns"><button class="btn" id="jclose">Start</button><button class="btn ghost" id="jcopy" title="Copy a link that includes the code, to paste into D2L, email, or chat">Copy link</button></div></div></div></div>
   </div>
   <div class="bar"><button class="btn" id="prev" aria-label="Previous slide">←</button><span class="num" id="num"></span><button class="btn" id="next" aria-label="Next slide">→</button>
     <button class="btn" id="reveal">Reveal results</button><button class="btn" id="act"></button><span class="grow"></span>
@@ -132,7 +132,13 @@ export async function display(root, store, { deckId, code }) {
   $('#reveal').onclick = toggleReveal; $('#act').onclick = action; $('#fs').onclick = fullscreen;
   $('#jbtn').onclick = () => setJoin(!showJoin);
   $('#jclose').onclick = () => { showBadge = true; setJoin(false); };
-  $('#badge').onclick = () => { showBadge = false; overlays(); };
+  $('#bhide').onclick = () => { showBadge = false; overlays(); };
+  $('#jcopy').onclick = async () => {
+    const b = $('#jcopy');
+    try { await navigator.clipboard.writeText(joinUrl); b.textContent = 'Link copied'; }
+    catch (e) { b.textContent = 'Copy failed'; }
+    setTimeout(() => { b.textContent = 'Copy link'; }, 2500);
+  };
   $('#nbtn').onclick = () => { $('#notes').hidden = !$('#notes').hidden; $('#nbtn').classList.toggle('on', !$('#notes').hidden); };
   $('#rbtn').onclick = () => { $('#rmodal').hidden = false; $('#rclose').focus(); };
   $('#rclose').onclick = () => { $('#rmodal').hidden = true; $('#rbtn').focus(); };
