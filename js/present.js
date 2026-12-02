@@ -24,10 +24,10 @@ export async function display(root, store, { deckId, code }) {
   const KEY = 'livedeck:session:' + deckId;
 
   // Resume a session (this tab's, or the code we were given); otherwise start a new one.
-  let cur = 0, reveal = {}, live = {}, showJoin = true;
+  let cur = 0, reveal = {}, live = {}, showJoin = true, reached = 0;
   if (!code) { try { code = sessionStorage.getItem(KEY); } catch (e) { } if (code) sess = await store.getSession(code).catch(() => null); }
   if (code && sess && sess.open && sess.deckId === deckId) {
-    cur = Math.min(sess.current || 0, slides.length - 1); reveal = sess.reveal || {}; live = sess.live || {}; showJoin = !!(sess.ui && sess.ui.join);
+    cur = Math.min(sess.current || 0, slides.length - 1); reached = Math.max(cur, sess.reached || 0); reveal = sess.reveal || {}; live = sess.live || {}; showJoin = !!(sess.ui && sess.ui.join);
     await store.updateSession(code, { slides: pub, title: deck.title || '', theme });
   } else {
     code = await store.createSession({ deckId, title: deck.title || '', theme, slides: pub, current: 0, reveal: {}, live: {}, ui: { join: true }, open: true });
@@ -39,6 +39,7 @@ export async function display(root, store, { deckId, code }) {
   // What the join screen tells people to type. Set SHORT_JOIN_URL in js/config.js to show a short link instead.
   const shortBase = String(CFG.SHORT_JOIN_URL || (base + '#join')).replace(/^https?:\/\//, '').replace(/\/$/, '');
   let responses = [], showBadge = true, ended = false, remoteAt = 0;
+  const published = {}; let pubT = 0; // results already shared with the audience
 
   root.innerHTML = `<div class="pres">
   <div class="stage" id="stage"><div id="slotwrap"><div id="slot"></div><div class="inkhost" id="inkhost"></div></div>
@@ -98,8 +99,8 @@ export async function display(root, store, { deckId, code }) {
   function overlays() { $('#joinov').hidden = !showJoin; $('#badge').hidden = showJoin || !showBadge; $('#jbtn').classList.toggle('on', showJoin); }
   function setJoin(v) { showJoin = v; overlays(); push({ ui: { join: v } }); }
 
-  function go(i) { if (ended || i < 0 || i >= slides.length || i === cur) return; cur = i; draw(); push({ current: cur }); }
-  function toggleReveal() { const s = slides[cur]; if (!TYPES[s.type]?.interactive) return; reveal = { ...reveal, [s.id]: !reveal[s.id] }; refresh(); push({ reveal }); }
+  function go(i) { if (ended || i < 0 || i >= slides.length || i === cur) return; cur = i; reached = Math.max(reached, cur); draw(); push({ current: cur, reached }); }
+  function toggleReveal() { const s = slides[cur]; if (!TYPES[s.type]?.interactive) return; reveal = { ...reveal, [s.id]: !reveal[s.id] }; refresh(); push({ reveal }); publishSoon(); }
   function action() { const s = slides[cur], T = TYPES[s.type]; if (!T || !T.run) return; live = { ...live, [s.id]: T.run(s, live[s.id]) }; T.after(s, $('#slot'), ctx(s), true); push({ live }); }
   function fullscreen() { const st = $('#stage'); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); else st.requestFullscreen?.().catch(() => { }); }
   function showEnded() {
@@ -116,6 +117,8 @@ export async function display(root, store, { deckId, code }) {
     if (!s) return;
     if (!s.open) { if (!ended) showEnded(); return; }
     const nc = Math.max(0, Math.min(slides.length - 1, s.current || 0)), nr = s.reveal || {}, nl = s.live || {}, nj = !!(s.ui && s.ui.join);
+    reached = Math.max(reached, s.reached || 0, nc);
+    if (JSON.stringify(nr) !== JSON.stringify(reveal)) publishSoon();
     if (nj !== showJoin) { showJoin = nj; overlays(); }
     if (nc !== cur) { cur = nc; reveal = nr; live = nl; draw(); return; }
     const sl = slides[cur], T = TYPES[sl.type] || {};
@@ -159,13 +162,27 @@ export async function display(root, store, { deckId, code }) {
 
   const unsubR = store.watchResponses(code, list => {
     responses = list.sort((a, b) => (a.uid < b.uid ? -1 : 1));
+    publishSoon();
     if (!ended && TYPES[slides[cur].type]?.interactive) refresh(); else counts();
   });
+  // Share revealed results with the audience (anonymous answer lists only), so students can see and
+  // export them on their own devices. Unrevealed slides are withdrawn.
+  function publishSoon() { clearTimeout(pubT); pubT = setTimeout(publish, 1200); }
+  function publish() {
+    if (!store.setPublic) return;
+    const patch = {};
+    slides.forEach(s => {
+      if (!TYPES[s.type]?.interactive) return;
+      const j = reveal[s.id] ? JSON.stringify(valuesFor(responses, s)) : null;
+      if (published[s.id] !== j && !(published[s.id] === undefined && j === null)) { patch[s.id] = j; published[s.id] = j; }
+    });
+    if (Object.keys(patch).length) store.setPublic(code, { results: patch }).catch(e => console.warn('Could not share results', e));
+  }
   const unsubS = store.watchSession(code, apply);
   const chip = () => { $('#rchip').hidden = !(Date.now() - remoteAt < 45000); };
   const unsubT = store.watchStage(code, st => { sync.apply(st, ink); remoteAt = st.remoteAt || 0; chip(); });
   const chipT = setInterval(chip, 10000);
   overlays(); draw();
 
-  return () => { clearInterval(chipT); ink.destroy(); document.removeEventListener('keydown', onKey); [unsubR, unsubS, unsubT].forEach(u => u && u()); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); };
+  return () => { clearTimeout(pubT); clearInterval(chipT); ink.destroy(); document.removeEventListener('keydown', onKey); [unsubR, unsubS, unsubT].forEach(u => u && u()); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); };
 }

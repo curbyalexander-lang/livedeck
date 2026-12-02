@@ -171,3 +171,28 @@ export function createInk(host, { storageKey, onCommit, onLive, barParent, toggl
     destroy() { ro.disconnect(); cancelAnimationFrame(raf); canvas.remove(); bar.remove(); toggleBtn.remove(); }
   };
 }
+
+// Draw saved ink (a slide's strokes) onto any canvas, e.g. on audience devices and in their exports.
+// The canvas is sized to its on-screen box (or to w x h when given, for printing).
+export function paintStrokes(canvas, strokes, w, h) {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const W = w || Math.max(1, r.width), H = h || Math.max(1, r.height), scale = w ? 1 : dpr;
+  canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale);
+  const g = canvas.getContext('2d'); g.setTransform(scale, 0, 0, scale, 0, 0); g.clearRect(0, 0, W, H);
+  (Array.isArray(strokes) ? strokes : []).forEach(s => {
+    const p = s && Array.isArray(s.pts) ? s.pts : []; if (!p.length) return;
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = s.color; g.fillStyle = s.color;
+    if (s.tool === 'hl') {
+      g.globalAlpha = 0.35; g.lineWidth = s.w * W * 4; g.beginPath(); g.moveTo(p[0][0] * W, p[0][1] * H);
+      for (let i = 1; i < p.length; i++) g.lineTo(p[i][0] * W, p[i][1] * H);
+      if (p.length === 1) g.lineTo(p[0][0] * W + .1, p[0][1] * H);
+      g.stroke(); g.globalAlpha = 1; return;
+    }
+    if (p.length === 1) { g.beginPath(); g.arc(p[0][0] * W, p[0][1] * H, s.w * W * (0.4 + (p[0][2] ?? .5)) / 2, 0, 7); g.fill(); return; }
+    for (let i = 1; i < p.length; i++) {
+      const a = p[i - 1], b = p[i];
+      g.lineWidth = Math.max(1, s.w * W * (0.35 + 1.3 * (((a[2] ?? .5) + (b[2] ?? .5)) / 2)));
+      g.beginPath(); g.moveTo(a[0] * W, a[1] * H); g.lineTo(b[0] * W, b[1] * H); g.stroke();
+    }
+  });
+}

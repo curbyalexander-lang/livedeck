@@ -50,6 +50,9 @@ async function firebaseStore() {
     // Presenter-only shared state for a session (drawings, timer, remote heartbeat). Phones never read it.
     setStage: (code, patch) => F.setDoc(F.doc(db, 'sessions', code, 'stage', 'main'), clean(patch), { merge: true }),
     watchStage: (code, cb) => F.onSnapshot(F.doc(db, 'sessions', code, 'stage', 'main'), d => cb(d.exists() ? d.data() : {}), () => { }),
+    // What the audience may see after the fact: your drawings and revealed results (no names, no ids).
+    setPublic: (code, patch) => F.setDoc(F.doc(db, 'sessions', code, 'public', 'main'), clean(patch), { merge: true }),
+    watchPublic: (code, cb) => F.onSnapshot(F.doc(db, 'sessions', code, 'public', 'main'), d => cb(d.exists() ? d.data() : {}), () => cb({})),
     watchResponses: (code, cb) => F.onSnapshot(F.collection(db, 'sessions', code, 'responses'), s => cb(s.docs.map(d => ({ uid: d.id, ...d.data() }))), () => { }),
     // Your libraries of saved themes and custom widgets (kind = 'themes' or 'widgets')
     async listItems(kind) { const s = await F.getDocs(F.query(F.collection(db, kind), F.where('owner', '==', user.uid))); return s.docs.map(withId); },
@@ -104,6 +107,12 @@ function localStore() {
       set('st:' + code, cur);
     },
     watchStage: (code, cb) => watch('st:' + code, () => cb(get('st:' + code) || {})),
+    async setPublic(code, patch) {
+      const cur = get('pub:' + code) || {};
+      for (const [k, v] of Object.entries(clean(patch))) cur[k] = v && typeof v === 'object' && !Array.isArray(v) && cur[k] && typeof cur[k] === 'object' ? { ...cur[k], ...v } : v;
+      set('pub:' + code, cur);
+    },
+    watchPublic: (code, cb) => watch('pub:' + code, () => cb(get('pub:' + code) || {})),
     watchResponses: (code, cb) => watch('r:' + code, () => cb(Object.entries(get('r:' + code) || {}).map(([uid, v]) => ({ uid, ...v })))),
     listItems: async kind => Object.values(get('lib:' + kind) || {}),
     async saveItem(kind, item) { const all = get('lib:' + kind) || {}; const id = item.id || 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); all[id] = clean({ ...item, id, owner: 'local', updatedAt: Date.now() }); set('lib:' + kind, all); return id; },

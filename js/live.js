@@ -38,7 +38,7 @@ export function qrSvg(text) {
 export function inkSync(store, code, by) {
   const applied = {};
   return {
-    onCommit(sid, strokes) { const j = JSON.stringify(strokes); applied[sid] = j; store.setStage(code, { ink: { [sid]: j }, pen: { by, slide: sid, cur: null, laser: null } }).catch(() => { }); },
+    onCommit(sid, strokes) { const j = JSON.stringify(strokes); applied[sid] = j; store.setStage(code, { ink: { [sid]: j }, pen: { by, slide: sid, cur: null, laser: null } }).catch(() => { }); store.setPublic && store.setPublic(code, { ink: { [sid]: j } }).catch(() => { }); },
     onLive(o) { store.setStage(code, { pen: { by, slide: o.slide, cur: o.cur ? JSON.stringify(o.cur) : null, laser: o.laser || null, t: Date.now() } }).catch(() => { }); },
     apply(stage, ink) { // call with each stage snapshot
       for (const [sid, j] of Object.entries(stage.ink || {})) {

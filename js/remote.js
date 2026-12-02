@@ -20,7 +20,7 @@ export async function mount(root, store, arg) {
   // The running session's slide list is the source of truth (it's what the screen and phones show).
   const slides = (sess0.slides || []).map(s => ({ ...s, notes: notesById[s.id] || '' }));
   let cur = Math.min(sess0.current || 0, slides.length - 1), reveal = sess0.reveal || {}, live = sess0.live || {}, join = !!(sess0.ui && sess0.ui.join);
-  let responses = [], timer = { running: false, start: 0, acc: 0, goal: 0 }, ended = false, drawing = false, wake = null;
+  let reachedR = Math.max(sess0.reached || 0, sess0.current || 0), responses = [], timer = { running: false, start: 0, acc: 0, goal: 0 }, ended = false, drawing = false, wake = null;
 
   root.innerHTML = `<div class="remote" id="remote">
   <header class="rtop"><strong class="rtitle">${esc(deck.title || 'Presentation')}</strong><span class="grow"></span>
@@ -72,7 +72,7 @@ export async function mount(root, store, arg) {
   function go(i) {
     if (ended || i < 0 || i >= slides.length || i === cur) return;
     if (!timer.running && !timer.acc && i > cur) setTimer({ running: true, start: Date.now() }); // timer starts with your first Next
-    cur = i; const patch = { current: cur }; if (join) { join = false; patch.ui = { join: false }; }
+    cur = i; reachedR = Math.max(reachedR, cur); const patch = { current: cur, reached: reachedR }; if (join) { join = false; patch.ui = { join: false }; }
     draw(); push(patch);
   }
   function toggleReveal() { const s = slides[cur]; if (!TYPES[s.type]?.interactive) return; reveal = { ...reveal, [s.id]: !reveal[s.id] }; refresh(); push({ reveal }); }
@@ -140,6 +140,7 @@ export async function mount(root, store, arg) {
   const unsubS = store.watchSession(code, s => {
     if (!s) return; if (!s.open) { if (!ended) showEnded(); return; }
     const nc = Math.max(0, Math.min(slides.length - 1, s.current || 0)), nr = s.reveal || {}, nl = s.live || {};
+    reachedR = Math.max(reachedR, s.reached || 0, nc);
     join = !!(s.ui && s.ui.join);
     if (nc !== cur) { cur = nc; reveal = nr; live = nl; draw(); return; }
     const sl = slides[cur], T = TYPES[sl.type] || {};
