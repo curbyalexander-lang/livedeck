@@ -104,7 +104,7 @@ export const TYPES = {
   text: {
     label: 'Text', group: 'Content', blurb: 'Heading with formatted text, bullets, or numbered lists',
     defaults: { heading: 'Heading', body: 'Write a paragraph here.\n\n- Start lines with a dash\n- to make bullet points' },
-    fields: [F('heading', 'Heading'), F('body', 'Body', 'textarea', 'Blank line = new paragraph. Start lines with "- " for bullets or "1. " for numbers. **bold**, *italic*, __underline__, ==highlight==, [link](https://…). Or click the text on the slide and use the formatting bar.'), F('size', 'Text size', 'select', '', [['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']]), F('align', 'Text alignment', 'select', '', [['left', 'Left'], ['center', 'Centered']])],
+    fields: [F('heading', 'Heading'), F('body', 'Body', 'textarea', 'Blank line = new paragraph. Start lines with "- " for bullets or "1. " for numbers; press Tab (or add two spaces) for a sub-point. **bold**, *italic*, __underline__, ==highlight==, [link](https://…). Or click the text on the slide and use the formatting bar.'), F('size', 'Text size', 'select', '', [['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']]), F('align', 'Text alignment', 'select', '', [['left', 'Left'], ['center', 'Centered']])],
     stage: s => `${h1(s.heading, 'heading', true)}${body(s.body, s)}`,
     phone: s => `<h2>${esc(s.heading)}</h2><div class="pbody">${richText(s.body)}</div>`
   },
@@ -118,7 +118,7 @@ export const TYPES = {
   split: {
     label: 'Image + text', group: 'Content', blurb: 'Text on one side, picture on the other',
     defaults: { heading: 'Heading', body: 'Explain the picture here.', src: '', alt: '', side: 'right' },
-    fields: [F('heading', 'Heading'), F('body', 'Body', 'textarea', 'Blank line = new paragraph. Start lines with "- " for bullets or "1. " for numbers. **bold**, *italic*, __underline__, ==highlight==, [link](https://…). Or click the text on the slide and use the formatting bar.'), F('size', 'Text size', 'select', '', [['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']]), F('align', 'Text alignment', 'select', '', [['left', 'Left'], ['center', 'Centered']]), F('src', 'Image', 'media'), F('alt', 'Alt text'), F('side', 'Image side', 'select', '', [['right', 'Right'], ['left', 'Left']])],
+    fields: [F('heading', 'Heading'), F('body', 'Body', 'textarea', 'Blank line = new paragraph. Start lines with "- " for bullets or "1. " for numbers; press Tab (or add two spaces) for a sub-point. **bold**, *italic*, __underline__, ==highlight==, [link](https://…). Or click the text on the slide and use the formatting bar.'), F('size', 'Text size', 'select', '', [['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']]), F('align', 'Text alignment', 'select', '', [['left', 'Left'], ['center', 'Centered']]), F('src', 'Image', 'media'), F('alt', 'Alt text'), F('side', 'Image side', 'select', '', [['right', 'Right'], ['left', 'Left']])],
     stage: s => `<div class="split${s.side === 'left' ? ' rev' : ''}"><div>${h1(s.heading, 'heading', true)}${body(s.body, s)}</div><div class="media">${img(s.src, s.alt)}</div></div>`,
     phone: s => `<h2>${esc(s.heading)}</h2><div class="pbody">${richText(s.body)}</div><div class="pimg">${img(s.src, s.alt)}</div>`
   },

@@ -42,6 +42,10 @@ export function createInline(host, { getSlide, onField, onDone, onFocus }) {
     const el = e.target.closest && e.target.closest('[data-f]'); if (!el) return;
     e.stopPropagation(); // keep editor shortcuts (Delete removes a picture, etc.) out of typing
     if (e.key === 'Escape' || (e.key === 'Enter' && !isBody(el) && !e.shiftKey)) { e.preventDefault(); el.blur(); }
+    if (e.key === 'Tab' && isBody(el)) { // Tab / Shift+Tab inside a bullet: make it a sub-point / move it back out
+      const n = getSelection().anchorNode, li = n && (n.nodeType === 1 ? n : n.parentElement).closest('li');
+      if (li && el.contains(li)) { e.preventDefault(); document.execCommand(e.shiftKey ? 'outdent' : 'indent'); el.dispatchEvent(new Event('input', { bubbles: true })); }
+    }
   });
   host.addEventListener('paste', e => {
     const el = e.target.closest && e.target.closest('[data-f]'); if (!el) return;

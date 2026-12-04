@@ -28,7 +28,7 @@ export async function mount(root, store, id) {
     <label class="chk"><input type="checkbox" id="sample" checked> Preview with sample results</label></div>
     <div class="fmtbar" id="fmtbar" role="toolbar" aria-label="Text formatting" hidden>
       <button data-cmd="bold" title="Bold (Cmd/Ctrl+B)" aria-label="Bold"><b>B</b></button><button data-cmd="italic" title="Italic (Cmd/Ctrl+I)" aria-label="Italic"><i>I</i></button><button data-cmd="underline" title="Underline (Cmd/Ctrl+U)" aria-label="Underline"><u>U</u></button><button data-cmd="highlight" title="Highlight" aria-label="Highlight"><mark>ab</mark></button>
-      <span class="fsep"></span><button data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">• List</button><button data-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list">1. List</button>
+      <span class="fsep"></span><button data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">• List</button><button data-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list">1. List</button><button data-cmd="outdent" title="Move out a level (Shift+Tab)" aria-label="Outdent">⇤</button><button data-cmd="indent" title="Make a sub-point (Tab)" aria-label="Indent">⇥</button>
       <span class="fsep"></span><button data-cmd="link" title="Link" aria-label="Add link">Link</button><button data-cmd="removeFormat" title="Clear formatting" aria-label="Clear formatting">Clear</button>
       <span class="flink" id="flink" hidden><input id="flinkurl" type="text" inputmode="url" placeholder="https://…" aria-label="Link address"><button id="flinkok">Add link</button><button id="flinkno" aria-label="Cancel">✕</button></span>
       <span class="grow"></span>
@@ -203,7 +203,17 @@ export async function mount(root, store, id) {
     if (pk) { const row = e.target.closest('.picrow'), p = (deck.slides[sel].pics || []).find(x => x.id === row.dataset.pid); if (!p) return; p[pk] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; drawPreview(); updateThumb(); queue(); return; }
     const k = e.target.dataset.k; if (k && e.target.type !== 'file') setField(k, e.target);
   };
-  props.onkeydown = e => { if (e.target.id === 'newpic' && e.key === 'Enter') { e.preventDefault(); props.querySelector('[data-act="addpic"]').click(); } };
+  props.onkeydown = e => {
+    if (e.target.id === 'newpic' && e.key === 'Enter') { e.preventDefault(); props.querySelector('[data-act="addpic"]').click(); }
+    if (e.key === 'Tab' && e.target.dataset.k === 'body') { // Tab / Shift+Tab on a bullet line: sub-point / back out
+      const ta = e.target, v = ta.value, a = ta.selectionStart, ls = v.lastIndexOf('\n', a - 1) + 1, le = v.indexOf('\n', a) < 0 ? v.length : v.indexOf('\n', a), line = v.slice(ls, le);
+      if (!/^[ \t]*([-•]|\d+[.)])\s/.test(line)) return;
+      e.preventDefault();
+      const nl = e.shiftKey ? line.replace(/^( {1,2}|\t)/, '') : '  ' + line, d = nl.length - line.length;
+      ta.value = v.slice(0, ls) + nl + v.slice(le); ta.selectionStart = ta.selectionEnd = Math.max(ls, a + d);
+      setField('body', ta);
+    }
+  };
   props.onchange = async e => {
     if (e.target.tagName === 'SELECT') return; // handled by input
     if (e.target.dataset.k === 'categories') { drawProps(); return; } // refresh the group choices for each item

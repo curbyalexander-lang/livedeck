@@ -1,5 +1,6 @@
 // Text formatting for body text. Stored as simple plain-text markers so it's safe to show anywhere:
 //   blank line = new paragraph      - item  = bulleted list      1. item = numbered list
+//   two more spaces before - or 1.  = a sub-point of the item above (any depth)
 //   **bold**   *italic*   __underline__   ==highlight==   [link text](https://…)
 // mdToHtml turns that into HTML (everything escaped first); htmlToMd turns edited HTML back.
 import { esc } from './util.js?v=2.3';
@@ -16,20 +17,33 @@ function inline(x) {
   return h;
 }
 
+const ITEM = /^([ \t]*)([-•]|\d+[.)])\s+(.*)$/;
+const indentOf = l => l.match(/^[ \t]*/)[0].replace(/\t/g, '  ').length;
+// One list (and its sub-lists) starting at lines[i]; returns [html, next i]
+function list(lines, i) {
+  const m0 = lines[i].match(ITEM), base = indentOf(lines[i]), ordered = /\d/.test(m0[2]);
+  const start = ordered ? parseInt(m0[2], 10) : 1;
+  let html = '';
+  while (i < lines.length) {
+    const m = lines[i].match(ITEM); if (!m) break;
+    const ind = indentOf(lines[i]);
+    if (ind < base) break;
+    if (ind > base) { const [sub, j] = list(lines, i); html = html.replace(/<\/li>$/, sub + '</li>'); i = j; continue; } // a sub-point
+    if (/\d/.test(m[2]) !== ordered) break; // switching between bullets and numbers starts a new list
+    html += `<li>${inline(m[3])}</li>`; i++;
+  }
+  const tag = ordered ? 'ol' : 'ul';
+  return [`<${tag}${ordered && start > 1 ? ` start="${start}"` : ''}>${html}</${tag}>`, i];
+}
+
 export function mdToHtml(text) {
   return String(text || '').split(/\n\s*\n/).map(block => {
     const lines = block.split('\n').filter(l => l.trim());
     let html = '', i = 0;
     while (i < lines.length) {
-      if (BUL.test(lines[i])) {
-        const items = []; while (i < lines.length && BUL.test(lines[i])) items.push(lines[i++].replace(BUL, ''));
-        html += `<ul>${items.map(x => `<li>${inline(x)}</li>`).join('')}</ul>`;
-      } else if (NUM.test(lines[i])) {
-        const start = parseInt(lines[i].match(NUM)[1], 10), items = [];
-        while (i < lines.length && NUM.test(lines[i])) items.push(lines[i++].replace(NUM, ''));
-        html += `<ol${start > 1 ? ` start="${start}"` : ''}>${items.map(x => `<li>${inline(x)}</li>`).join('')}</ol>`;
-      } else {
-        const ps = []; while (i < lines.length && !BUL.test(lines[i]) && !NUM.test(lines[i])) ps.push(inline(lines[i++]));
+      if (ITEM.test(lines[i])) { const [h, j] = list(lines, i); html += h; i = j; }
+      else {
+        const ps = []; while (i < lines.length && !ITEM.test(lines[i])) ps.push(inline(lines[i++].trim()));
         html += `<p>${ps.join('<br>')}</p>`;
       }
     }
@@ -61,15 +75,25 @@ function inl(node) {
   }
   return out;
 }
+function listLines(listEl, depth) {
+  const out = [], ul = listEl.tagName === 'UL'; let k = parseInt(listEl.getAttribute('start') || '1', 10) || 1;
+  for (const c of listEl.children) {
+    if (c.tagName === 'UL' || c.tagName === 'OL') { out.push(...listLines(c, depth + 1)); continue; }
+    if (c.tagName !== 'LI') continue;
+    const own = { childNodes: [...c.childNodes].filter(x => !(x.nodeType === 1 && (x.tagName === 'UL' || x.tagName === 'OL'))) };
+    const text = inl(own).replace(/\s*\n\s*/g, ' ').trim().replace(/^([-•]|\d+[.)])\s+/, '');
+    if (text) out.push('  '.repeat(depth) + (ul ? '- ' : (k++) + '. ') + text);
+    for (const x of c.children) if (x.tagName === 'UL' || x.tagName === 'OL') out.push(...listLines(x, depth + 1));
+  }
+  return out;
+}
 function blocks(root) {
   const out = []; let buf = '';
   const flush = () => { const t = buf.replace(/^\n+|\n+$/g, ''); if (t.trim()) out.push(t); buf = ''; };
   for (const n of root.childNodes) {
     const t = n.nodeType === 1 ? n.tagName : '';
     if (t === 'UL' || t === 'OL') {
-      flush(); let k = parseInt(n.getAttribute('start') || '1', 10) || 1;
-      const lines = [...n.children].filter(li => li.tagName === 'LI').map(li => inl(li).replace(/\s*\n\s*/g, ' ').trim().replace(/^([-•]|\d+[.)])\s+/, '')).filter(Boolean)
-        .map(x => (t === 'UL' ? '- ' : (k++) + '. ') + x);
+      flush(); const lines = listLines(n, 0);
       if (lines.length) out.push(lines.join('\n'));
     } else if (t && BLOCKS.has(t)) {
       flush();
