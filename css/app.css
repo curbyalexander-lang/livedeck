@@ -514,3 +514,34 @@ canvas.ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
 .slide .body ol ol{list-style-type:lower-alpha}.slide .body ol ol ol{list-style-type:lower-roman}
 .pbody li>ul,.pbody li>ol,.aread li>ul,.aread li>ol{margin:4px 0;padding-left:1.2em}
 .pbody ul ul,.aread ul ul{list-style-type:circle}.pbody ol ol,.aread ol ol{list-style-type:lower-alpha}
+/* answers -> spinner/ranking picker */
+.ubox{max-width:560px}
+.ulist{display:grid;gap:4px;max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:10px}
+.urow{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer}
+.urow:hover{background:#f5f7fa}.urow span{flex:1}.urow input:disabled+span{opacity:.45}
+/* questions panel + on-screen question */
+.qbox{max-width:680px}
+.qtop{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;margin:8px 0}
+.qlist{display:grid;gap:8px;max-height:60vh;overflow:auto}
+.qitem{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}
+.qitem.done{opacity:.55}
+.qtext{margin:0 0 4px;font-size:17px;white-space:pre-wrap;overflow-wrap:anywhere}
+.qtext a{color:var(--acc)}
+.qmeta{margin:0 0 8px;font-size:13px;color:var(--mute)}
+.qbtns2{display:flex;flex-wrap:wrap;gap:6px}
+.qov{position:absolute;inset:0;z-index:6;background:rgba(255,255,255,.97);display:flex;align-items:center;justify-content:center;padding:5%}
+.qovbox{max-width:80%;text-align:center}
+.qovlbl{margin:0 0 1vw;font-size:clamp(14px,1.4vw,22px);color:var(--mute);text-transform:none}
+.qovtext{margin:0;font-size:clamp(22px,3.6vw,56px);font-weight:700;line-height:1.2;overflow-wrap:anywhere;white-space:pre-wrap}
+.qovtext a{color:var(--acc)}
+.qovname{margin:1.2vw 0 2vw;font-size:clamp(14px,1.6vw,24px);color:var(--mute)}
+/* audience: ask a question */
+.aask{margin-top:18px;display:flex;flex-direction:column;gap:8px}
+.aask form{display:flex;flex-direction:column;gap:8px}
+.aask label{font-weight:700;font-size:15px}
+.aask textarea,.aask input{width:100%;font:inherit;font-size:16px;border:2px solid #cfcfcf;border-radius:10px;padding:10px 12px}
+.aask textarea{resize:vertical}
+.asked{margin:4px 0 0;padding-left:1.2em;font-size:14px;color:#444}
+.asked li{margin-bottom:4px;overflow-wrap:anywhere}
+/* extra blank lines in text */
+.slide .body p.gap{margin:0}
