@@ -17,6 +17,7 @@ function inline(x) {
   return h;
 }
 
+const GAP = '<p class="gap"><br></p>';
 const ITEM = /^([ \t]*)([-•]|\d+[.)])\s+(.*)$/;
 const indentOf = l => l.match(/^[ \t]*/)[0].replace(/\t/g, '  ').length;
 // One list (and its sub-lists) starting at lines[i]; returns [html, next i]
@@ -37,7 +38,14 @@ function list(lines, i) {
 }
 
 export function mdToHtml(text) {
-  return String(text || '').split(/\n\s*\n/).map(block => {
+  // Blocks are separated by a blank line; every extra blank line becomes an empty paragraph (a visible gap).
+  let t = String(text || '').replace(/\r/g, '');
+  const m = t.match(/^(?:[ \t]*\n)+/), lead = m ? m[0].split('\n').length - 1 : 0; // blank lines at the very top
+  if (m) t = t.slice(m[0].length);
+  const parts = t.split(/(\n(?:[ \t]*\n)+)/);
+  return GAP.repeat(lead) + parts.map((block, k) => {
+    if (k % 2) { const n = block.split('\n').length - 1; return GAP.repeat(Math.max(0, n - 2)); } // separator
+    if (!block.trim()) return '';
     const lines = block.split('\n').filter(l => l.trim());
     let html = '', i = 0;
     while (i < lines.length) {
@@ -98,10 +106,16 @@ function blocks(root) {
     } else if (t && BLOCKS.has(t)) {
       flush();
       if ([...n.children].some(c => BLOCKS.has(c.tagName))) out.push(...blocks(n));
-      else { const s = inl(n).replace(/^\n+|\n+$/g, ''); if (s.trim()) out.push(s); }
+      else { const s = inl(n).replace(/^\n+|\n+$/g, ''); out.push(s.trim() ? s : GAPM); }
     } else buf += n.nodeType === 3 ? n.nodeValue.replace(/ /g, ' ') : n.nodeType === 1 ? inl({ childNodes: [n] }) : '';
   }
   flush();
   return out;
 }
-export const htmlToMd = el => blocks(el).join('\n\n').replace(/[ \t]+\n/g, '\n');
+const GAPM = '\u0000gap';
+export const htmlToMd = el => {
+  const b = blocks(el); while (b.length && b[b.length - 1] === GAPM) b.pop(); // drop trailing empty paragraphs
+  let out = '', prev = false;
+  for (const x of b) { if (x === GAPM) out += '\n'; else { out += (prev ? '\n\n' : '') + x; prev = true; } }
+  return out.replace(/[ \t]+\n/g, '\n');
+};

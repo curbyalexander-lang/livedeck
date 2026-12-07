@@ -4,7 +4,7 @@
 // session that's already running (e.g. started from your iPad).
 import { TYPES, renderSlide, esc } from './types.js?v=2.3';
 import { createInk } from './ink.js?v=2.3';
-import { prepare, valuesFor, downloadCsv, qrSvg, inkSync } from './live.js?v=2.3';
+import { prepare, valuesFor, downloadCsv, qrSvg, inkSync, answerList, makeAnswerSlide, openAnswerPicker, openQuestions, linkify } from './live.js?v=2.3';
 import * as CFG from './config.js?v=2.3';
 
 export const mount = (root, store, deckId) => display(root, store, { deckId });
@@ -20,7 +20,10 @@ export async function display(root, store, { deckId, code }) {
   }
   const deck = await store.getDeck(deckId).catch(() => null);
   if (!deck || !(deck.slides || []).length) return fail('Nothing to present', code ? 'Sign in with the account that started this session.' : 'This presentation has no slides yet.');
-  const { theme, slides, pub } = await prepare(store, deck);
+  let { theme, slides, pub } = await prepare(store, deck);
+  const notesById = {}; (deck.slides || []).forEach(x => notesById[x.id] = x.notes || '');
+  // The live slide list can grow during a session (e.g. a spinner made from students' answers)
+  const adoptList = list => { pub = list; slides = list.map(x => ({ ...x, notes: notesById[x.id] || x.notes || '' })); };
   const KEY = 'livedeck:session:' + deckId;
 
   // Resume a session (this tab's, or the code we were given); otherwise start a new one.
@@ -39,6 +42,7 @@ export async function display(root, store, { deckId, code }) {
   // What the join screen tells people to type. Set SHORT_JOIN_URL in js/config.js to show a short link instead.
   const shortBase = String(CFG.SHORT_JOIN_URL || (base + '#join')).replace(/^https?:\/\//, '').replace(/\/$/, '');
   let responses = [], showBadge = true, ended = false, remoteAt = 0;
+  let questions = [], qpanel = null, qa = !(sess && sess.qa === false), qshow = null;
   const published = {}; let pubT = 0; // results already shared with the audience
 
   root.innerHTML = `<div class="pres">
@@ -48,11 +52,12 @@ export async function display(root, store, { deckId, code }) {
       <p class="jl">On your phone, scan the code or go to</p><p class="jurl"><a href="${esc(joinUrl)}" target="_blank" rel="noopener" title="Opens the join page with this session's code">${esc(shortBase)}</a></p>
       <p class="jl">and enter</p><p class="jcode">${code}</p><p class="jcount" id="jcount"></p>
       <div class="jbtns"><button class="btn" id="jclose">Start</button><button class="btn ghost" id="jcopy" title="Copy a link that includes the code, to paste into D2L, email, or chat">Copy link</button></div></div></div></div>
+    <div class="qov" id="qov" hidden><div class="qovbox"><p class="qovlbl">Question</p><p class="qovtext" id="qovtext"></p><p class="qovname" id="qovname"></p><button class="btn" id="qovclose">Close</button></div></div>
   </div>
   <div class="bar"><button class="btn" id="prev" aria-label="Previous slide">←</button><span class="num" id="num"></span><button class="btn" id="next" aria-label="Next slide">→</button>
-    <button class="btn" id="reveal">Reveal results</button><button class="btn" id="act"></button><span class="grow"></span>
+    <button class="btn" id="reveal">Reveal results</button><button class="btn" id="act"></button><button class="btn" id="use" hidden title="Turn these answers into a spinner or ranking slide">Use answers</button><span class="grow"></span>
     <span class="joined" id="joined"></span><span class="rchip" id="rchip" hidden>Remote connected</span>
-    <button class="btn primary" id="rbtn">Presenter remote</button><button class="btn" id="jbtn">Join info</button><button class="btn" id="nbtn">Notes</button>
+    <button class="btn" id="qbtn" title="Questions and links sent by the audience">Questions</button><button class="btn primary" id="rbtn">Presenter remote</button><button class="btn" id="jbtn">Join info</button><button class="btn" id="nbtn">Notes</button>
     <button class="btn" id="csv">Results CSV</button><button class="btn" id="fs">Full screen</button><button class="btn ghost" id="end">End session</button><a class="btn ghost" id="exit" href="#decks" title="Leave this screen. The session stays open until you end it.">Exit</a></div>
   <div class="notes" id="notes" hidden></div>
   <p class="help">Keys: ← → move · R reveal · S spin · D draw (P pen, H highlighter, L laser, E eraser, Esc stop) · J join info · N notes · F full screen. Reloading keeps the same session and code.</p>
@@ -88,6 +93,7 @@ export async function display(root, store, { deckId, code }) {
     $('#prev').disabled = cur === 0 || ended; $('#next').disabled = cur === slides.length - 1 || ended;
     $('#reveal').hidden = !T.interactive; $('#reveal').textContent = reveal[s.id] ? 'Hide results' : 'Reveal results'; $('#reveal').classList.toggle('on', !!reveal[s.id]);
     $('#act').hidden = !T.action; $('#act').textContent = T.action || '';
+    $('#use').hidden = !['open', 'words'].includes(s.type) || ended;
     $('#notes').textContent = s.notes || 'No notes for this slide.';
     counts();
   }
@@ -116,6 +122,11 @@ export async function display(root, store, { deckId, code }) {
   function apply(s) {
     if (!s) return;
     if (!s.open) { if (!ended) showEnded(); return; }
+    qa = s.qa !== false;
+    const nq = s.qshow || null; if (JSON.stringify(nq) !== JSON.stringify(qshow)) { qshow = nq; qov(); }
+    if (Array.isArray(s.slides) && s.slides.map(x => x.id).join() !== pub.map(x => x.id).join()) { // slides were added (e.g. from the remote)
+      adoptList(s.slides); cur = Math.max(0, Math.min(slides.length - 1, s.current || 0)); reveal = s.reveal || {}; live = s.live || {}; reached = Math.max(reached, s.reached || 0, cur); draw(); return;
+    }
     const nc = Math.max(0, Math.min(slides.length - 1, s.current || 0)), nr = s.reveal || {}, nl = s.live || {}, nj = !!(s.ui && s.ui.join);
     reached = Math.max(reached, s.reached || 0, nc);
     if (JSON.stringify(nr) !== JSON.stringify(reveal)) publishSoon();
@@ -150,8 +161,38 @@ export async function display(root, store, { deckId, code }) {
   };
   $('#csv').onclick = () => downloadCsv(deck.title, code, slides, responses);
 
+  // ---- students' answers -> a spinner or ranking slide, right after this one ----
+  $('#use').onclick = () => openAnswerPicker({
+    answers: answerList(responses, slides[cur]),
+    onCreate: (kind, items) => {
+      const np = pub.slice(); np.splice(cur + 1, 0, makeAnswerSlide(slides[cur], kind, items));
+      adoptList(np); cur += 1; reached = Math.max(reached, cur); draw(); push({ slides: np, current: cur, reached });
+    }
+  });
+
+  // ---- questions and links from the audience ----
+  function qov() {
+    $('#qov').hidden = !qshow;
+    if (qshow) { $('#qovtext').innerHTML = linkify(qshow.text); $('#qovname').textContent = qshow.name ? '— ' + qshow.name : ''; }
+  }
+  const setQshow = v => { qshow = v; qov(); push({ qshow: v }); };
+  $('#qovclose').onclick = () => setQshow(null);
+  $('#qbtn').onclick = () => {
+    qpanel = openQuestions({
+      list: questions, allowed: qa, title: 'Questions',
+      onShow: q => setQshow({ text: q.text, name: q.name || '' }),
+      onDone: (q, v) => store.updateQuestion(code, q.id, { done: v }).catch(() => { }),
+      onDelete: q => store.deleteQuestion(code, q.id).catch(() => { }),
+      onAllow: v => { qa = v; push({ qa: v }); },
+      onClose: () => { qpanel = null; }
+    });
+  };
+  function qcount() { const n = questions.filter(q => !q.done).length; $('#qbtn').textContent = n ? `Questions (${n})` : 'Questions'; $('#qbtn').classList.toggle('on', n > 0); }
+
   const onKey = e => {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (document.querySelector('.modal.upick, .modal.qpanel')) return;
+    if (qshow && e.key === 'Escape') { setQshow(null); return; }
     if (!$('#rmodal').hidden) { if (e.key === 'Escape') $('#rmodal').hidden = true; return; }
     if (ink.key(e)) { e.preventDefault(); return; }
     const k = e.key;
@@ -185,10 +226,11 @@ export async function display(root, store, { deckId, code }) {
     if (Object.keys(patch).length) store.setPublic(code, { results: patch }).catch(e => console.warn('Could not share results', e));
   }
   const unsubS = store.watchSession(code, apply);
+  const unsubQ = store.watchQuestions ? store.watchQuestions(code, l => { questions = l; qcount(); qpanel && qpanel.update(l, qa); }) : null;
   const chip = () => { $('#rchip').hidden = !(Date.now() - remoteAt < 45000); };
   const unsubT = store.watchStage(code, st => { sync.apply(st, ink); remoteAt = st.remoteAt || 0; chip(); });
   const chipT = setInterval(chip, 10000);
   overlays(); draw();
 
-  return () => { clearTimeout(pubT); clearInterval(chipT); ink.destroy(); document.removeEventListener('keydown', onKey); [unsubR, unsubS, unsubT].forEach(u => u && u()); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); };
+  return () => { clearTimeout(pubT); clearInterval(chipT); ink.destroy(); document.removeEventListener('keydown', onKey); [unsubR, unsubS, unsubT, unsubQ].forEach(u => u && u()); qpanel && qpanel.close(); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); };
 }

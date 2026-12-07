@@ -26,7 +26,9 @@ export async function mount(root, store, arg) {
   catch (e) { root.innerHTML = `<div class="phone"><h2>Can't connect</h2><p class="look">Ask the presenter to turn on Anonymous sign-in in Firebase. (${esc(e.code || e.message)})</p></div>`; return; }
 
   const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
-  const MKEY = 'livedeck:mine:' + code, NKEY = 'livedeck:notes:' + code;
+  const MKEY = 'livedeck:mine:' + code, NKEY = 'livedeck:notes:' + code, AKEY = 'livedeck:asked:' + code;
+  let asked = []; try { asked = JSON.parse(localStorage.getItem(AKEY)) || []; } catch (e) { }
+  const drawAsked = () => { const el = $('#asklist'); if (el) el.innerHTML = asked.length ? `<p class="hint">You sent:</p><ul class="asked">${asked.slice(-5).reverse().map(a => `<li>${esc(a.text)}</li>`).join('')}</ul>` : ''; };
   let mine = load(MKEY), notes = load(NKEY);
   let session = null, pub = {}, theme = null, view = -1, follow = true, liveIdx = 0, reached = 0, ended = false;
   let registered = false, built = false, sendT = 0, noteT = 0, liveN = null, sig = '', visSig = '', inkSig = '';
@@ -51,6 +53,12 @@ export async function mount(root, store, arg) {
       <div id="avis"></div>
       <div id="pc"></div><p class="saved" id="saved" aria-live="polite"></p>
       <div class="anotes"><label for="anote" id="anotelbl">My notes</label><textarea id="anote" rows="4" placeholder="Type your notes for this slide. They're saved on this device."></textarea><small class="muted" id="anotesaved"></small></div>
+      <div class="aask" id="aask"><button class="btn" id="askbtn" aria-expanded="false">Ask a question or share a link</button>
+        <form id="askf" hidden><label for="asktext">Your question or link for the presenter</label>
+        <textarea id="asktext" maxlength="500" rows="3" placeholder="Type a question, or paste a link to share"></textarea>
+        <input id="askname" maxlength="40" autocomplete="name" placeholder="Your name (optional)" aria-label="Your name (optional)">
+        <div class="openrow"><span class="hint" id="askmsg" aria-live="polite"></span><button class="pbtn">Send</button></div></form>
+        <div id="asklist"></div></div>
       <div class="aexport"><button class="btn" id="aexp">Save slides + my notes (PDF)</button><button class="btn ghost" id="atxt">Download my notes (.txt)</button></div>
     </div>`;
     $('#aprev').onclick = () => go(view - 1);
@@ -63,6 +71,22 @@ export async function mount(root, store, arg) {
       noteT = setTimeout(() => { try { localStorage.setItem(NKEY, JSON.stringify(notes)); $('#anotesaved').textContent = 'Saved on this device'; } catch (x) { $('#anotesaved').textContent = 'Could not save (storage full?)'; } }, 400);
     };
     $('#aexp').onclick = exportPdf;
+    // ---- questions and links for the presenter ----
+    try { $('#askname').value = localStorage.getItem('livedeck:askname') || ''; } catch (e) { }
+    $('#askbtn').onclick = () => { const f = $('#askf'); f.hidden = !f.hidden; $('#askbtn').setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) $('#asktext').focus(); };
+    $('#askf').onsubmit = async e => {
+      e.preventDefault();
+      const text = $('#asktext').value.replace(/\s+$/g, '').trim().slice(0, 500), name = $('#askname').value.trim().slice(0, 40);
+      if (!text) { $('#askmsg').textContent = 'Type a question or link first.'; return; }
+      try { localStorage.setItem('livedeck:askname', name); } catch (x) { }
+      $('#askmsg').textContent = 'Sending…';
+      try {
+        await store.addQuestion(code, { text, ...(name ? { name } : {}), at: Date.now(), by: uid });
+        asked.push({ text, at: Date.now() }); try { localStorage.setItem(AKEY, JSON.stringify(asked)); } catch (x) { }
+        $('#asktext').value = ''; $('#askmsg').textContent = 'Sent to the presenter.'; drawAsked();
+      } catch (x) { $('#askmsg').textContent = session && session.qa === false ? 'The presenter has paused questions.' : 'Could not send. Check your connection and try again.'; }
+    };
+    drawAsked();
     $('#atxt').onclick = exportTxt;
     addEventListener('resize', paintInk);
   }
@@ -81,6 +105,9 @@ export async function mount(root, store, arg) {
     $('#atitle').textContent = session.title || 'Presentation';
     $('#adot').classList.toggle('off', ended || !follow);
     $('#astatus').textContent = ended ? 'Session ended' : follow ? 'Live' : 'Browsing';
+    const qOff = ended || session.qa === false;
+    $('#askbtn').disabled = qOff; $('#askbtn').textContent = ended ? 'Questions are closed' : session.qa === false ? 'The presenter has paused questions' : 'Ask a question or share a link';
+    if (qOff) $('#askf').hidden = true;
     const showBanner = !ended && !follow;
     $('#abanner').hidden = !showBanner;
     if (showBanner) $('#abtext').textContent = `The presenter is on slide ${liveIdx + 1}.`;

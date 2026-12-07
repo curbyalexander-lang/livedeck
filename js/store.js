@@ -50,6 +50,11 @@ async function firebaseStore() {
     // Presenter-only shared state for a session (drawings, timer, remote heartbeat). Phones never read it.
     setStage: (code, patch) => F.setDoc(F.doc(db, 'sessions', code, 'stage', 'main'), clean(patch), { merge: true }),
     watchStage: (code, cb) => F.onSnapshot(F.doc(db, 'sessions', code, 'stage', 'main'), d => cb(d.exists() ? d.data() : {}), () => { }),
+    // Questions and links sent by the audience (anyone in the session can send; only the presenter reads)
+    addQuestion: (code, q) => F.addDoc(F.collection(db, 'sessions', code, 'questions'), clean(q)),
+    watchQuestions: (code, cb) => F.onSnapshot(F.collection(db, 'sessions', code, 'questions'), s => cb(s.docs.map(d => ({ ...d.data(), id: d.id }))), () => { }),
+    updateQuestion: (code, id, patch) => F.updateDoc(F.doc(db, 'sessions', code, 'questions', id), clean(patch)),
+    deleteQuestion: (code, id) => F.deleteDoc(F.doc(db, 'sessions', code, 'questions', id)),
     // What the audience may see after the fact: your drawings and revealed results (no names, no ids).
     setPublic: (code, patch) => F.setDoc(F.doc(db, 'sessions', code, 'public', 'main'), clean(patch), { merge: true }),
     watchPublic: (code, cb) => F.onSnapshot(F.doc(db, 'sessions', code, 'public', 'main'), d => cb(d.exists() ? d.data() : {}), () => cb({})),
@@ -107,6 +112,10 @@ function localStore() {
       set('st:' + code, cur);
     },
     watchStage: (code, cb) => watch('st:' + code, () => cb(get('st:' + code) || {})),
+    async addQuestion(code, q) { const all = get('q:' + code) || {}; const id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); all[id] = clean(q); set('q:' + code, all); return id; },
+    watchQuestions: (code, cb) => watch('q:' + code, () => cb(Object.entries(get('q:' + code) || {}).map(([id, v]) => ({ ...v, id })))),
+    async updateQuestion(code, id, patch) { const all = get('q:' + code) || {}; if (all[id]) { all[id] = { ...all[id], ...clean(patch) }; set('q:' + code, all); } },
+    async deleteQuestion(code, id) { const all = get('q:' + code) || {}; delete all[id]; set('q:' + code, all); },
     async setPublic(code, patch) {
       const cur = get('pub:' + code) || {};
       for (const [k, v] of Object.entries(clean(patch))) cur[k] = v && typeof v === 'object' && !Array.isArray(v) && cur[k] && typeof cur[k] === 'object' ? { ...cur[k], ...v } : v;

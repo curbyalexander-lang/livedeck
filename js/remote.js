@@ -3,7 +3,7 @@
 // Everything goes through the session, so the display (and the audience's phones) follow along.
 import { TYPES, renderSlide, esc } from './types.js?v=2.3';
 import { createInk } from './ink.js?v=2.3';
-import { prepare, valuesFor, inkSync, fmtTime } from './live.js?v=2.3';
+import { prepare, valuesFor, inkSync, fmtTime, answerList, makeAnswerSlide, openAnswerPicker, openQuestions } from './live.js?v=2.3';
 
 const GOALS = [0, 5, 10, 15, 20, 30, 45, 50, 60, 75, 90, 120];
 
@@ -18,7 +18,8 @@ export async function mount(root, store, arg) {
   const { theme } = await prepare(store, deck);
   const notesById = {}; (deck.slides || []).forEach(s => notesById[s.id] = s.notes || '');
   // The running session's slide list is the source of truth (it's what the screen and phones show).
-  const slides = (sess0.slides || []).map(s => ({ ...s, notes: notesById[s.id] || '' }));
+  let pub = sess0.slides || [], slides = pub.map(s => ({ ...s, notes: notesById[s.id] || '' }));
+  const adoptList = list => { pub = list; slides = list.map(s => ({ ...s, notes: notesById[s.id] || '' })); };
   let cur = Math.min(sess0.current || 0, slides.length - 1), reveal = sess0.reveal || {}, live = sess0.live || {}, join = !!(sess0.ui && sess0.ui.join);
   let reachedR = Math.max(sess0.reached || 0, sess0.current || 0), responses = [], timer = { running: false, start: 0, acc: 0, goal: 0 }, ended = false, drawing = false, wake = null;
 
@@ -33,7 +34,7 @@ export async function mount(root, store, arg) {
   <section class="rnext"><p class="rlbl">Next</p><div id="rnext"></div></section>
   <section class="rnotes"><p class="rlbl">Notes</p><div id="rnotes" class="rnotext"></div></section>
   <div class="rdock">
-    <div class="rtools"><button class="btn" id="rreveal">Reveal</button><button class="btn" id="ract"></button><button class="btn" id="rdraw">Draw</button>
+    <div class="rtools"><button class="btn" id="rreveal">Reveal</button><button class="btn" id="ract"></button><button class="btn" id="ruse" hidden>Use answers</button><button class="btn" id="rq">Questions</button><button class="btn" id="rqhide" hidden>Hide question</button><button class="btn" id="rdraw">Draw</button>
       <button class="btn" id="rjoin">Join screen</button><button class="btn" id="rall">Slides</button><button class="btn ghost" id="rend">End</button></div>
     <div class="rnav"><button class="btn rback" id="rprevb" aria-label="Previous slide">‹ Back</button><button class="btn primary rfwd" id="rnextb" aria-label="Next slide">Next ›</button></div>
   </div>
@@ -65,6 +66,8 @@ export async function mount(root, store, arg) {
     $('#rprevb').disabled = cur === 0 || ended; $('#rnextb').disabled = cur === slides.length - 1 || ended;
     $('#rreveal').hidden = !T.interactive; $('#rreveal').textContent = reveal[s.id] ? 'Hide results' : 'Reveal'; $('#rreveal').classList.toggle('on', !!reveal[s.id]);
     $('#ract').hidden = !T.action; $('#ract').textContent = T.action || '';
+    $('#ruse').hidden = !['open', 'words'].includes(s.type) || ended;
+    $('#rqhide').hidden = !qshow;
     $('#rjoin').classList.toggle('on', join); $('#rdraw').classList.toggle('on', drawing);
     $('#rjoined').textContent = `● ${responses.length} joined`;
   }
@@ -122,6 +125,7 @@ export async function mount(root, store, arg) {
   });
   const onKey = e => {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (document.querySelector('.modal.upick, .modal.qpanel')) return;
     if (ink.key(e)) { e.preventDefault(); drawing = ink.active; buttons(); return; }
     if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(cur + 1); }
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(cur - 1); }
@@ -137,8 +141,34 @@ export async function mount(root, store, arg) {
   document.addEventListener('visibilitychange', onVis); lock();
 
   // ---- follow the session (the display or another remote may change it) ----
+  // ---- students' answers -> a spinner or ranking slide; questions from the audience ----
+  let questions = [], qpanel = null, qa = sess0.qa !== false, qshow = sess0.qshow || null;
+  $('#ruse').onclick = () => openAnswerPicker({
+    answers: answerList(responses, slides[cur]),
+    onCreate: (kind, items) => {
+      const np = pub.slice(); np.splice(cur + 1, 0, makeAnswerSlide(slides[cur], kind, items));
+      adoptList(np); cur += 1; reachedR = Math.max(reachedR, cur); draw(); push({ slides: np, current: cur, reached: reachedR });
+    }
+  });
+  $('#rq').onclick = () => {
+    qpanel = openQuestions({
+      list: questions, allowed: qa, title: 'Questions',
+      onShow: q => { qshow = { text: q.text, name: q.name || '' }; push({ qshow }); buttons(); },
+      onDone: (q, v) => store.updateQuestion(code, q.id, { done: v }).catch(() => { }),
+      onDelete: q => store.deleteQuestion(code, q.id).catch(() => { }),
+      onAllow: v => { qa = v; push({ qa: v }); },
+      onClose: () => { qpanel = null; }
+    });
+  };
+  $('#rqhide').onclick = () => { qshow = null; push({ qshow: null }); buttons(); };
+  const qcount = () => { const n = questions.filter(q => !q.done).length; $('#rq').textContent = n ? `Questions (${n})` : 'Questions'; $('#rq').classList.toggle('on', n > 0); };
+
   const unsubS = store.watchSession(code, s => {
     if (!s) return; if (!s.open) { if (!ended) showEnded(); return; }
+    qa = s.qa !== false; qshow = s.qshow || null;
+    if (Array.isArray(s.slides) && s.slides.map(x => x.id).join() !== pub.map(x => x.id).join()) { // slides were added (e.g. on the main screen)
+      adoptList(s.slides); cur = Math.max(0, Math.min(slides.length - 1, s.current || 0)); reveal = s.reveal || {}; live = s.live || {}; reachedR = Math.max(reachedR, s.reached || 0, cur); draw(); return;
+    }
     const nc = Math.max(0, Math.min(slides.length - 1, s.current || 0)), nr = s.reveal || {}, nl = s.live || {};
     reachedR = Math.max(reachedR, s.reached || 0, nc);
     join = !!(s.ui && s.ui.join);
@@ -148,6 +178,7 @@ export async function mount(root, store, arg) {
     reveal = nr; live = nl;
     if (lc && T.run) T.after(sl, $('#rslot'), ctx(sl), true); else if (lc || rc) refresh(); else buttons();
   });
+  const unsubQ = store.watchQuestions ? store.watchQuestions(code, l => { questions = l; qcount(); qpanel && qpanel.update(l, qa); }) : null;
   const unsubR = store.watchResponses(code, list => { responses = list; if (TYPES[slides[cur].type]?.interactive) refresh(); else buttons(); });
   const unsubT = store.watchStage(code, st => {
     sync.apply(st, ink);
@@ -157,5 +188,5 @@ export async function mount(root, store, arg) {
   beat(); const beatT = setInterval(beat, 20000);
 
   draw(); tick();
-  return () => { clearInterval(tickT); clearInterval(beatT); ink.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); try { wake && wake.release(); } catch (e) { } [unsubS, unsubR, unsubT].forEach(u => u && u()); };
+  return () => { clearInterval(tickT); clearInterval(beatT); ink.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); try { wake && wake.release(); } catch (e) { } [unsubS, unsubR, unsubT, unsubQ].forEach(u => u && u()); qpanel && qpanel.close(); };
 }
