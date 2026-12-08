@@ -8,13 +8,13 @@ import { htmlToMd } from './format.js?v=2.3';
 export function createInline(host, { getSlide, onField, onDone, onFocus }) {
   let editing = null, rendering = false, saved = null;
   const keyOf = el => ({ f: el.dataset.f, i: el.dataset.i != null ? +el.dataset.i : null });
-  const isBody = el => el.dataset.f === 'body';
+  const isBody = el => el.dataset.f === 'body' || el.dataset.f === 'body2';
 
   function enable() {
     host.querySelectorAll('[data-f]').forEach(el => {
       if (isBody(el)) el.contentEditable = 'true';
       else { try { el.contentEditable = 'plaintext-only'; } catch (e) { el.contentEditable = 'true'; } if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true'; }
-      el.spellcheck = true; el.setAttribute('role', 'textbox'); el.setAttribute('aria-label', 'Edit ' + (el.dataset.f === 'body' ? 'text' : el.dataset.f));
+      el.spellcheck = true; el.setAttribute('role', 'textbox'); el.setAttribute('aria-label', 'Edit ' + (isBody(el) ? 'text' : el.dataset.f));
       if (isBody(el)) el.setAttribute('aria-multiline', 'true');
     });
   }

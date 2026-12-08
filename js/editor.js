@@ -1,5 +1,5 @@
 // Authoring tool: slide rail (left), live preview (center), properties (right). Autosaves.
-import { TYPES, renderSlide, newSlide, esc, sampleValues } from './types.js?v=2.3';
+import { TYPES, renderSlide, newSlide, esc, sampleValues, SHAPES, isLine, shapeHtml } from './types.js?v=2.3';
 import { normalize, loadFonts, DEFAULT_THEME } from './themes.js?v=2.3';
 import { openThemePanel } from './themepanel.js?v=2.3';
 import { openWidgetLib } from './widgetlib.js?v=2.3';
@@ -130,17 +130,43 @@ export async function mount(root, store, id) {
     const s = deck.slides[sel], T = TYPES[s.type];
     $('#props').innerHTML = `<div class="phead"><h2>${esc(T ? T.label : s.type)}</h2>
       <div class="ptools"><button class="btn small" data-act="up" aria-label="Move slide up"${sel === 0 ? ' disabled' : ''}>↑</button><button class="btn small" data-act="down" aria-label="Move slide down"${sel === deck.slides.length - 1 ? ' disabled' : ''}>↓</button><button class="btn small" data-act="dup">Duplicate</button><button class="btn small ghost" data-act="del"${deck.slides.length < 2 ? ' disabled' : ''}>Delete</button></div></div>
-      ${T ? `<p class="muted small">${esc(T.blurb)}</p>` + T.fields.map(f => fieldHtml(f, s[f.k])).join('') : ''}
+      ${T ? `<p class="muted small">${esc(T.blurb)}</p>` + T.fields.filter(f => !f.when || f.when(s)).map(f => fieldHtml(f, s[f.k])).join('') : ''}
+      ${styleField(s)}
       <div class="field"><label for="f-hsize">Heading size</label><div class="mediaf"><select id="f-hsize" data-k="hsize">${[['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']].map(([v, l]) => `<option value="${v}"${(s.hsize || 'm') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <button class="btn small" data-act="hsizeall" title="Give every slide in this presentation this heading size">Use on all slides</button></div><small id="hsizemsg"></small></div>
       ${picsPanel(s)}
       <div class="field"><label for="f-notes">Speaker notes</label><textarea id="f-notes" data-k="notes" rows="4">${esc(s.notes || '')}</textarea><small>Only you see these, below the slide while presenting.</small></div>`;
   }
-  // ---- pictures (any slide can hold several, placed freely) ----
+  // ---- slide style: background colour, text colour, alignment ----
+  function styleField(s) {
+    const th = normalize(deck.theme), HEX = /^#[0-9a-f]{6}$/i;
+    const pick = (k, lab, def) => `<div class="stylerow"><label for="f-${k}">${lab}</label><input type="color" id="f-${k}" data-k="${k}" value="${HEX.test(s[k] || '') ? s[k] : (HEX.test(def) ? def : '#ffffff')}">
+      ${s[k] ? `<button class="btn small ghost" data-act="reset-${k}">Use theme</button>` : '<span class="muted small">Theme</span>'}</div>`;
+    return `<div class="field stylef"><label>Slide style</label>
+      ${pick('bg', 'Background', th.bg)}${pick('ink', 'Text color', th.ink)}
+      <div class="stylerow"><label for="f-align">Text alignment</label><select id="f-align" data-k="align"><option value="left"${s.align !== 'center' ? ' selected' : ''}>Left</option><option value="center"${s.align === 'center' ? ' selected' : ''}>Centered</option></select></div>
+      <div class="mediaf"><button class="btn small" data-act="styleall" title="Give every slide this background, text color and alignment">Use on all slides</button></div><small id="stylemsg"></small></div>`;
+  }
+  // ---- pictures and shapes (any slide can hold several, placed freely) ----
+  const COLOR = (p, k, lab, i) => `<input type="color" data-pk="${k}" value="${/^#[0-9a-f]{6}$/i.test(p[k] || '') ? p[k] : '#000000'}" aria-label="${lab} for item ${i + 1}" title="${lab}">`;
+  function shapeRow(p, i) {
+    const opt = (k, opts) => `<select data-pk="${k}" aria-label="${k} for item ${i + 1}">${opts.map(([v, l]) => `<option value="${v}"${String(p[k] ?? '') === String(v) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+    const line = isLine(p);
+    return `<div class="pfields"><div class="prow2">${opt('shape', Object.entries(SHAPES))}</div>
+      ${line ? `<div class="prow2"><span class="plab">Color</span>${COLOR(p, 'stroke', 'Line color', i)}${opt('sw', [[1, 'Thin'], [2, 'Medium'], [4, 'Thick'], [7, 'Extra thick']])}</div>
+        <div class="prow2">${opt('dir', [['h', 'Across'], ['v', 'Up and down'], ['d', 'Diagonal ↘'], ['u', 'Diagonal ↗']])}${p.shape === 'arrow' ? `<label class="chk small"><input type="checkbox" data-pk="flip"${p.flip ? ' checked' : ''}> Point the other way</label>` : ''}</div>`
+      : `<div class="prow2"><span class="plab">Fill</span>${COLOR(p, 'fill', 'Fill color', i)}${opt('fo', [[1, 'Solid'], [0.75, '75%'], [0.5, '50% see-through'], [0.25, '25%'], [0, 'No fill']])}</div>
+        <div class="prow2"><span class="plab">Border</span>${COLOR(p, 'stroke', 'Border color', i)}${opt('sw', [[0, 'None'], [1, 'Thin'], [2, 'Medium'], [4, 'Thick'], [7, 'Extra thick']])}</div>`}
+      <div class="prow2"><label class="chk small"><input type="checkbox" data-pk="back"${p.back ? ' checked' : ''}> Behind text</label></div></div>`;
+  }
   function picsPanel(s) {
     const list = Array.isArray(s.pics) ? s.pics : [], on = arr && arr.selected;
-    return `<div class="field picsf"><label>Pictures on this slide${list.length ? ` (${list.length})` : ''}</label>
-      <div class="piclist">${list.map((p, i) => `<div class="picrow${p.id === on ? ' on' : ''}" data-pid="${esc(p.id)}">
+    return `<div class="field picsf"><label>Pictures and shapes on this slide${list.length ? ` (${list.length})` : ''}</label>
+      <div class="piclist">${list.map((p, i) => SHAPES[p.shape] ? `<div class="picrow shaperow${p.id === on ? ' on' : ''}" data-pid="${esc(p.id)}">
+        <button class="pthumb sthumb" data-pa="sel" aria-label="Select ${esc(SHAPES[p.shape])} ${i + 1}">${shapeHtml({ ...p, x: 0, y: 0, w: 4, h: isLine(p) ? 4 : Math.min(8, 4 * p.h / Math.max(p.w, .1)) })}</button>
+        ${shapeRow(p, i)}
+        <div class="pbtns"><button class="btn small" data-pa="up" aria-label="Bring forward"${i === list.length - 1 ? ' disabled' : ''}>↑</button><button class="btn small" data-pa="down" aria-label="Send backward"${i === 0 ? ' disabled' : ''}>↓</button><button class="btn small ghost" data-pa="del" aria-label="Remove shape">✕</button></div>
+      </div>` : `<div class="picrow${p.id === on ? ' on' : ''}" data-pid="${esc(p.id)}">
         <button class="pthumb" data-pa="sel" aria-label="Select picture ${i + 1}">${safeUrl(p.src) ? `<img src="${esc(safeUrl(p.src))}" alt="">` : ''}</button>
         <div class="pfields"><input data-pk="alt" value="${esc(p.alt || '')}" placeholder="Alt text (describe it)" aria-label="Alt text for picture ${i + 1}">
         <div class="prow2"><select data-pk="fit" aria-label="Fit"><option value="contain"${p.fit !== 'cover' ? ' selected' : ''}>Whole picture</option><option value="cover"${p.fit === 'cover' ? ' selected' : ''}>Crop to fill box</option></select>
@@ -149,8 +175,17 @@ export async function mount(root, store, id) {
       </div>`).join('')}</div>
       <div class="mediaf"><input id="newpic" type="text" inputmode="url" placeholder="Paste an image link…" aria-label="Image link"><button class="btn small" data-act="addpic">Add</button>
       ${store.canUpload ? '<label class="btn small">Upload<input type="file" accept="image/*" multiple data-picup="1" hidden></label>' : ''}</div>
+      <div class="shapeadd"><span class="plab">Add a shape</span>${Object.entries(SHAPES).map(([k, l]) => `<button class="btn small" data-act="addshape" data-shape="${k}" title="${l}">${{ rect: '▭ Rectangle', round: '▢ Rounded', circle: '◯ Circle', line: '╱ Line', arrow: '→ Arrow' }[k]}</button>`).join('')}</div>
       <small class="uperr" id="picerr"></small>
-      <small>${list.length ? 'Drag pictures on the slide to move them. Drag a corner to resize (hold Shift to stretch), or an edge to stretch one side. Arrow keys nudge the selected picture; Delete removes it.' : 'Add as many pictures as you like (you can upload several at once), then drag them into place on the slide.'}</small></div>`;
+      <small>${list.length ? 'Drag items on the slide to move them. Drag a corner to resize (pictures keep their shape; hold Shift to stretch), or an edge to stretch one side. Arrow keys nudge the selected item; Delete removes it.' : 'Add pictures (you can upload several at once) or shapes, then drag them into place on the slide.'}</small></div>`;
+  }
+  function addShape(kind) {
+    const s = deck.slides[sel]; s.pics = Array.isArray(s.pics) ? s.pics : [];
+    const n = s.pics.length, line = kind === 'line' || kind === 'arrow', th = normalize(deck.theme);
+    const p = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), shape: kind, back: false,
+      x: +(30 + (n * 4) % 30).toFixed(2), y: +(30 + (n * 5) % 30).toFixed(2), w: line ? 30 : kind === 'circle' ? 18 : 30, h: line ? 8 : 32,
+      fill: /^#[0-9a-f]{6}$/i.test(th.accent) ? th.accent : '#1d5fd1', fo: 1, stroke: '#000000', sw: line ? 2 : 0, dir: 'h', flip: false };
+    s.pics.push(p); drawPreview(); arr.select(p.id); drawProps(); updateThumb(); queue();
   }
   function addPics(srcs) {
     const s = deck.slides[sel]; s.pics = Array.isArray(s.pics) ? s.pics : [];
@@ -188,7 +223,8 @@ export async function mount(root, store, id) {
     else s[k] = el.value;
     if (s.type === 'hotspot' && k === 'src') measureAr(s);
     drawPreview(); updateThumb(); queue();
-    if (f.type === 'widget') drawProps();
+    if (f.type === 'widget' || k === 'layout' || ((k === 'bg' || k === 'ink') && !props.querySelector(`[data-act="reset-${k}"]`))) drawProps();
+    if (k === 'align' || k === 'layout') fmtSync();
   }
   // Hotspot pictures need their shape so dots land in the same place on every screen
   function measureAr(s) {
@@ -200,7 +236,15 @@ export async function mount(root, store, id) {
     const rk = e.target.dataset.rk;
     if (rk) { const key = e.target.closest('[data-rows]').dataset.rows, sl = deck.slides[sel], r = (sl[key] || [])[+e.target.dataset.ri]; if (!r) return; r[rk] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; drawPreview(); updateThumb(); queue(); return; }
     const pk = e.target.dataset.pk;
-    if (pk) { const row = e.target.closest('.picrow'), p = (deck.slides[sel].pics || []).find(x => x.id === row.dataset.pid); if (!p) return; p[pk] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; drawPreview(); updateThumb(); queue(); return; }
+    if (pk) {
+      const row = e.target.closest('.picrow'), p = (deck.slides[sel].pics || []).find(x => x.id === row.dataset.pid); if (!p) return;
+      const was = isLine(p);
+      p[pk] = e.target.type === 'checkbox' ? e.target.checked : ['sw', 'fo'].includes(pk) ? Number(e.target.value) : e.target.value;
+      if (pk === 'shape') { if (isLine(p) && !was) { p.sw = Math.max(1, Number(p.sw) || 2); p.h = Math.min(p.h, 8); } if (!isLine(p) && was) { p.h = Math.max(p.h, 20); p.sw = 0; } }
+      drawPreview(); updateThumb(); queue();
+      if (pk === 'shape') drawProps(); else if (e.target.tagName !== 'INPUT' || e.target.type === 'checkbox') { const th = row.querySelector('.sthumb'); if (th) th.innerHTML = shapeHtml({ ...p, x: 0, y: 0, w: 4, h: isLine(p) ? 4 : Math.min(8, 4 * p.h / Math.max(p.w, .1)) }); }
+      return;
+    }
     const k = e.target.dataset.k; if (k && e.target.type !== 'file') setField(k, e.target);
   };
   props.onkeydown = e => {
@@ -246,6 +290,9 @@ export async function mount(root, store, id) {
     if (a === 'hotpick') { hotPicking = !hotPicking; drawProps(); return; }
     if (a === 'addpic') { const u = props.querySelector('#newpic').value.trim(); if (!safeUrl(u)) { props.querySelector('#picerr').textContent = 'That doesn\u2019t look like an image link (it should start with https://).'; return; } addPics([u]); return; }
     if (a === 'wedit') return openLib(S[sel].widgetId);
+    if (a === 'addshape') return addShape(b.dataset.shape);
+    if (a === 'reset-bg' || a === 'reset-ink') { delete S[sel][a.slice(6)]; drawProps(); drawPreview(); updateThumb(); queue(); return; }
+    if (a === 'styleall') { const src = S[sel]; S.forEach(x => { for (const k of ['bg', 'ink', 'align']) { if (src[k] && !(k === 'align' && src[k] === 'left')) x[k] = src[k]; else delete x[k]; } }); drawThumbs(); drawPreview(); queue(); props.querySelector('#stylemsg').textContent = `All ${S.length} slides now use this style.`; return; }
     if (a === 'hsizeall') { const v = S[sel].hsize || 'm'; S.forEach(x => { if (v === 'm') delete x.hsize; else x.hsize = v; }); drawThumbs(); drawPreview(); queue(); props.querySelector('#hsizemsg').textContent = `All ${S.length} slides now use this heading size.`; return; }
     if (a === 'up' && sel > 0) { [S[sel - 1], S[sel]] = [S[sel], S[sel - 1]]; sel--; }
     else if (a === 'down' && sel < S.length - 1) { [S[sel + 1], S[sel]] = [S[sel], S[sel + 1]]; sel++; }

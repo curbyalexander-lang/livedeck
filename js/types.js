@@ -22,7 +22,7 @@ import { themeStyle } from './themes.js?v=2.3';
 import { customType } from './widgets.js?v=2.3';
 export { esc, safeUrl };
 const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const F = (k, label, type = 'text', hint = '', opts = null) => ({ k, label, type, hint, opts });
+const F = (k, label, type = 'text', hint = '', opts = null, when = null) => ({ k, label, type, hint, opts, when });
 const list = (a, max) => (Array.isArray(a) ? a : []).map(x => String(x).trim()).filter(Boolean).slice(0, max);
 
 const richText = mdToHtml;
@@ -32,7 +32,18 @@ const img = (src, alt) => safeUrl(src) ? `<img src="${esc(safeUrl(src))}" alt="$
 let EDIT = false;
 const A = (f, i, ph) => EDIT ? ` data-f="${f}"${i != null ? ` data-i="${i}"` : ''}${ph ? ` data-ph="${esc(ph)}"` : ''}` : '';
 const h1 = (t, f, req) => t || (EDIT && req) ? `<h1${f ? A(f, null, req ? 'Type a heading' : '') : ''}>${esc(t)}</h1>` : '';
-const body = (t, s = {}) => `<div class="body${({ s: ' sz-s', l: ' sz-l', xl: ' sz-xl' })[s.size] || ''}${s.align === 'center' ? ' al-c' : ''}"${EDIT ? ` data-f="body" data-ph="Type here"` : ''}>${richText(t)}</div>`;
+const body = (t, s = {}, f = 'body') => `<div class="body${({ s: ' sz-s', l: ' sz-l', xl: ' sz-xl' })[s.size] || ''}${s.align === 'center' ? ' al-c' : ''}"${EDIT ? ` data-f="${f}" data-ph="Type here"` : ''}>${richText(t)}</div>`;
+// Layouts for text slides
+const LAYOUTS = [['standard', 'Heading and text'], ['two', 'Two columns'], ['section', 'Section header'], ['statement', 'Big statement or quote'], ['title', 'Title only']];
+const BODYHINT = 'Blank line = new paragraph. Start lines with "- " for bullets or "1. " for numbers; press Tab (or add two spaces) for a sub-point. **bold**, *italic*, __underline__, ==highlight==, [link](https://…). Or click the text on the slide and use the formatting bar.';
+function textStage(s) {
+  const L = s.layout || 'standard';
+  if (L === 'two') return `${h1(s.heading, 'heading', true)}<div class="cols2">${body(s.body, s)}${body(s.body2, s, 'body2')}</div>`;
+  if (L === 'section') return `<div class="sect">${h1(s.heading, 'heading', true)}${s.body || EDIT ? body(s.body, s) : ''}</div>`;
+  if (L === 'statement') return `<div class="stmt">${body(s.body, s)}${s.heading || EDIT ? `<h1 class="kick"${A('heading', null, 'Attribution or source (optional)')}>${esc(s.heading)}</h1>` : ''}</div>`;
+  if (L === 'title') return h1(s.heading, 'heading', true);
+  return `${h1(s.heading, 'heading', true)}${body(s.body, s)}`;
+}
 
 function videoEmbed(url, thumb) {
   const u = String(url || '').trim();
@@ -103,10 +114,13 @@ export const TYPES = {
   },
   text: {
     label: 'Text', group: 'Content', blurb: 'Heading with formatted text, bullets, or numbered lists',
-    defaults: { heading: 'Heading', body: 'Write a paragraph here.\n\n- Start lines with a dash\n- to make bullet points' },
-    fields: [F('heading', 'Heading'), F('body', 'Body', 'textarea', 'Blank line = new paragraph. Start lines with "- " for bullets or "1. " for numbers; press Tab (or add two spaces) for a sub-point. **bold**, *italic*, __underline__, ==highlight==, [link](https://…). Or click the text on the slide and use the formatting bar.'), F('size', 'Text size', 'select', '', [['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']]), F('align', 'Text alignment', 'select', '', [['left', 'Left'], ['center', 'Centered']])],
-    stage: s => `${h1(s.heading, 'heading', true)}${body(s.body, s)}`,
-    phone: s => `<h2>${esc(s.heading)}</h2><div class="pbody">${richText(s.body)}</div>`
+    defaults: { heading: 'Heading', body: 'Write a paragraph here.\n\n- Start lines with a dash\n- to make bullet points', layout: 'standard' },
+    fields: [F('layout', 'Layout', 'select', '', LAYOUTS), F('heading', 'Heading'),
+      F('body', 'Body', 'textarea', BODYHINT, null, s => s.layout !== 'title'),
+      F('body2', 'Right column', 'textarea', 'Same formatting as the body.', null, s => s.layout === 'two'),
+      F('size', 'Text size', 'select', '', [['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']], s => s.layout !== 'title')],
+    stage: s => textStage(s),
+    phone: s => s.layout === 'title' ? `<h2>${esc(s.heading)}</h2>` : `<h2>${esc(s.heading)}</h2><div class="pbody">${richText(s.body)}${s.layout === 'two' ? richText(s.body2) : ''}</div>`
   },
   image: {
     label: 'Image', group: 'Content', blurb: 'One picture, with optional heading and caption',
@@ -118,7 +132,7 @@ export const TYPES = {
   split: {
     label: 'Image + text', group: 'Content', blurb: 'Text on one side, picture on the other',
     defaults: { heading: 'Heading', body: 'Explain the picture here.', src: '', alt: '', side: 'right' },
-    fields: [F('heading', 'Heading'), F('body', 'Body', 'textarea', 'Blank line = new paragraph. Start lines with "- " for bullets or "1. " for numbers; press Tab (or add two spaces) for a sub-point. **bold**, *italic*, __underline__, ==highlight==, [link](https://…). Or click the text on the slide and use the formatting bar.'), F('size', 'Text size', 'select', '', [['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']]), F('align', 'Text alignment', 'select', '', [['left', 'Left'], ['center', 'Centered']]), F('src', 'Image', 'media'), F('alt', 'Alt text'), F('side', 'Image side', 'select', '', [['right', 'Right'], ['left', 'Left']])],
+    fields: [F('heading', 'Heading'), F('body', 'Body', 'textarea', 'Blank line = new paragraph. Start lines with "- " for bullets or "1. " for numbers; press Tab (or add two spaces) for a sub-point. **bold**, *italic*, __underline__, ==highlight==, [link](https://…). Or click the text on the slide and use the formatting bar.'), F('size', 'Text size', 'select', '', [['m', 'Normal'], ['s', 'Small'], ['l', 'Large'], ['xl', 'Extra large']]), F('src', 'Image', 'media'), F('alt', 'Alt text'), F('side', 'Image side', 'select', '', [['right', 'Right'], ['left', 'Left']])],
     stage: s => `<div class="split${s.side === 'left' ? ' rev' : ''}"><div>${h1(s.heading, 'heading', true)}${body(s.body, s)}</div><div class="media">${img(s.src, s.alt)}</div></div>`,
     phone: s => `<h2>${esc(s.heading)}</h2><div class="pbody">${richText(s.body)}</div><div class="pimg">${img(s.src, s.alt)}</div>`
   },
@@ -243,7 +257,9 @@ export function renderSlide(s, ctx = {}) {
   const T = TYPES[s && s.type];
   if (!T) return `<div class="slide"><p class="body">Unknown slide type</p></div>`;
   EDIT = ctx.mode === 'edit' && !!ctx.inline;
-  try { return `<div class="slide t-${s.type}${({ s: ' hs-s', l: ' hs-l', xl: ' hs-xl' })[s.hsize] || ''}" style="${themeStyle(ctx.theme)}">${picsHtml(s, true)}${T.stage(s, ctx)}${picsHtml(s, false)}</div>`; }
+  const cls = `t-${s.type}${({ s: ' hs-s', l: ' hs-l', xl: ' hs-xl' })[s.hsize] || ''}${s.align === 'center' ? ' sal-c' : ''}${s.type === 'text' ? ' lay-' + (s.layout || 'standard') : ''}`;
+  const own = (HEX.test(s.bg || '') ? `--s-bg:${s.bg};background-image:none;` : '') + (HEX.test(s.ink || '') ? `--s-ink:${s.ink};` : '');
+  try { return `<div class="slide ${cls}" style="${themeStyle(ctx.theme)}${own}">${picsHtml(s, true)}${T.stage(s, ctx)}${picsHtml(s, false)}</div>`; }
   finally { EDIT = false; }
 }
 // Pictures layer: any slide can carry freely placed pictures (s.pics), each positioned in
@@ -251,9 +267,39 @@ export function renderSlide(s, ctx = {}) {
 const pct = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0)).toFixed(2);
 export const picStyle = p => `left:${pct(p.x, -100, 200)}%;top:${pct(p.y, -100, 200)}%;width:${pct(p.w, 1, 300)}%;height:${pct(p.h, 1, 300)}%;object-fit:${p.fit === 'cover' ? 'cover' : 'contain'}`;
 function picsHtml(s, back) {
-  const list = (Array.isArray(s.pics) ? s.pics : []).filter(p => !!p.back === back && safeUrl(p.src));
+  const list = (Array.isArray(s.pics) ? s.pics : []).filter(p => !!p.back === back && (SHAPES[p.shape] || safeUrl(p.src)));
   if (!list.length) return '';
-  return `<div class="pics${back ? ' back' : ''}">${list.map(p => `<img class="pic" data-pid="${esc(p.id)}" src="${esc(safeUrl(p.src))}" alt="${esc(p.alt || '')}" style="${picStyle(p)}" draggable="false">`).join('')}</div>`;
+  return `<div class="pics${back ? ' back' : ''}">${list.map(p => SHAPES[p.shape] ? shapeHtml(p) : `<img class="pic" data-pid="${esc(p.id)}" src="${esc(safeUrl(p.src))}" alt="${esc(p.alt || '')}" style="${picStyle(p)}" draggable="false">`).join('')}</div>`;
+}
+// Shapes live in the same layer as pictures: { id, shape, x, y, w, h, fill, fo (fill opacity 0-1), stroke, sw (border 0-8), dir, flip, back }
+// Drawn as SVG in real proportions (the slide is 16:9, so 1 unit = 1/1600 of the slide width) so borders and arrowheads never stretch.
+const HEX = /^#[0-9a-f]{6}$/i;
+export const SHAPES = { rect: 'Rectangle', round: 'Rounded rectangle', circle: 'Circle / oval', line: 'Line', arrow: 'Arrow' };
+export const isLine = p => p.shape === 'line' || p.shape === 'arrow';
+export function shapeSvg(p, W, H) {
+  const col = c => HEX.test(c || '') ? c : '#000000', n = v => (+v).toFixed(1);
+  const sw = Math.max(0, Math.min(8, Number(p.sw) || 0)) * 4, fo = Math.max(0, Math.min(1, p.fo == null ? 1 : Number(p.fo)));
+  if (isLine(p)) {
+    const w = Math.max(sw, 4), d = p.dir || 'h';
+    let [x1, y1, x2, y2] = d === 'v' ? [W / 2, 0, W / 2, H] : d === 'd' ? [0, 0, W, H] : d === 'u' ? [0, H, W, 0] : [0, H / 2, W, H / 2];
+    if (p.flip) [x1, y1, x2, y2] = [x2, y2, x1, y1];
+    let head = '';
+    if (p.shape === 'arrow') {
+      const L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L, hl = Math.min(L * .6, w * 3.2 + 14), hw = hl * .55;
+      const bx = x2 - ux * hl, by = y2 - uy * hl;
+      head = `<path d="M${n(x2)} ${n(y2)}L${n(bx - uy * hw)} ${n(by + ux * hw)}L${n(bx + uy * hw)} ${n(by - ux * hw)}Z" fill="${col(p.stroke)}"/>`;
+      x2 = bx + ux * 2; y2 = by + uy * 2;
+    }
+    return `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${col(p.stroke)}" stroke-width="${w}" stroke-linecap="${p.shape === 'arrow' ? 'butt' : 'round'}"/>${head}`;
+  }
+  const a = sw / 2, fill = `fill="${col(p.fill)}" fill-opacity="${fo}"`, st = sw ? ` stroke="${col(p.stroke)}" stroke-width="${sw}"` : '';
+  if (p.shape === 'circle') return `<ellipse cx="${n(W / 2)}" cy="${n(H / 2)}" rx="${n(Math.max(1, W / 2 - a))}" ry="${n(Math.max(1, H / 2 - a))}" ${fill}${st}/>`;
+  const r = p.shape === 'round' ? Math.min(W, H) * .18 : 0;
+  return `<rect x="${n(a)}" y="${n(a)}" width="${n(Math.max(1, W - sw))}" height="${n(Math.max(1, H - sw))}" rx="${n(r)}" ${fill}${st}/>`;
+}
+export function shapeHtml(p) {
+  const W = Math.max(1, Number(p.w) || 1) * 16, H = Math.max(1, Number(p.h) || 1) * 9;
+  return `<svg class="pic shp" data-pid="${esc(p.id)}" style="${picStyle(p)}" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" preserveAspectRatio="none" overflow="visible" aria-hidden="true" focusable="false">${shapeSvg(p, W, H)}</svg>`;
 }
 export const phonePics = s => (Array.isArray(s.pics) ? s.pics : []).filter(p => safeUrl(p.src)).map(p => `<div class="pimg"><img src="${esc(safeUrl(p.src))}" alt="${esc(p.alt || '')}"></div>`).join('');
 // Stable fake responses for previews (seeded by the slide id, so they don't jump while you type)

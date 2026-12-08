@@ -2,6 +2,7 @@
 // Drag a picture to move it; drag a corner to resize (keeps its shape; hold Shift to stretch);
 // drag an edge to stretch one side. Edges and centres snap to the slide's edges and centre line.
 import { esc } from './util.js?v=2.3';
+import { SHAPES, shapeHtml } from './types.js?v=2.3';
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const SNAP = 1.2; // percent
@@ -19,11 +20,13 @@ export function createArrange(host, { getSlide, onSelect, onChange, onCommit }) 
   function render() {
     if (!host.contains(layer)) host.append(layer);
     if (sel && !find(sel)) sel = null;
-    layer.innerHTML = pics().map(p => `<div class="abox${p.id === sel ? ' on' : ''}" data-pid="${esc(p.id)}" style="${box(p)}" tabindex="-1" aria-label="Picture${p.alt ? ': ' + esc(p.alt) : ''}">${p.id === sel ? HANDLES.map(h => `<i class="hd ${h}" data-h="${h}"></i>`).join('') : ''}</div>`).join('');
+    layer.innerHTML = pics().map(p => `<div class="abox${p.id === sel ? ' on' : ''}" data-pid="${esc(p.id)}" style="${box(p)}" tabindex="-1" aria-label="${SHAPES[p.shape] ? esc(SHAPES[p.shape]) : 'Picture' + (p.alt ? ': ' + esc(p.alt) : '')}">${p.id === sel ? HANDLES.map(h => `<i class="hd ${h}" data-h="${h}"></i>`).join('') : ''}</div>`).join('');
     layer.append(gx, gy); gx.hidden = gy.hidden = true;
   }
   function paint(p) { // move the picture and its box without re-rendering everything
-    const img = host.querySelector(`.pic[data-pid="${CSS.escape(p.id)}"]`); if (img) Object.assign(img.style, { left: p.x + '%', top: p.y + '%', width: p.w + '%', height: p.h + '%' });
+    const img = host.querySelector(`.pic[data-pid="${CSS.escape(p.id)}"]`);
+    if (img && SHAPES[p.shape]) img.outerHTML = shapeHtml(p); // redraw so borders and arrowheads keep their shape
+    else if (img) Object.assign(img.style, { left: p.x + '%', top: p.y + '%', width: p.w + '%', height: p.h + '%' });
     const b = layer.querySelector(`.abox[data-pid="${CSS.escape(p.id)}"]`); if (b) b.setAttribute('style', box(p));
   }
   function select(id) { sel = id; render(); onSelect && onSelect(id); }
@@ -59,11 +62,11 @@ export function createArrange(host, { getSlide, onSelect, onChange, onCommit }) 
       let w = o.w, ht = o.h;
       if (h.includes('e') || L) w = o.w + (L ? -dx : dx);
       if (h.includes('s') || T) ht = o.h + (T ? -dy : dy);
-      if (corner && !e.shiftKey) { // keep the picture's shape
+      if (corner && !e.shiftKey && !SHAPES[p.shape]) { // keep a picture's shape (shapes stretch freely)
         const ratio = (o.h * drag.H) / (o.w * drag.W);
         if (Math.abs(dx) * drag.W >= Math.abs(dy) * drag.H) ht = w * drag.W * ratio / drag.H; else w = ht * drag.H / ratio / drag.W;
       }
-      w = Math.max(3, w); ht = Math.max(3, ht);
+      w = Math.max(SHAPES[p.shape] ? 1 : 3, w); ht = Math.max(SHAPES[p.shape] ? 1 : 3, ht);
       p.w = r2(w); p.h = r2(ht);
       p.x = r2(L ? o.x + o.w - w : o.x); p.y = r2(T ? o.y + o.h - ht : o.y);
     }
