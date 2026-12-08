@@ -545,3 +545,33 @@ canvas.ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
 .asked li{margin-bottom:4px;overflow-wrap:anywhere}
 /* extra blank lines in text */
 .slide .body p.gap{margin:0}
+/* ---- slide alignment (whole slide) ---- */
+.slide.sal-c h1,.slide.sal-c .head,.slide.sal-c .cap,.slide.sal-c .foot{text-align:center}
+.slide.sal-c .head .stat{text-align:center}
+/* ---- text slide layouts ---- */
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:4.5cqi;align-items:start;min-height:0}
+.cols2 .body{min-width:0}
+.sect{margin:auto 0}
+.sect::before{content:"";display:block;width:9cqi;height:.8cqi;border-radius:.4cqi;background:var(--s-acc);margin-bottom:2.6cqi}
+.slide.sal-c .sect::before{margin-left:auto;margin-right:auto}
+.sect h1{font-size:5.6cqi}
+.sect .body{font-size:2.8cqi;color:var(--s-mute);margin-top:1.8cqi}
+.stmt{margin:auto 0}
+.slide .stmt h1.kick{font-size:2.5cqi;font-weight:400;color:var(--s-mute);margin-top:2.4cqi;font-family:var(--s-bf)}
+.slide .stmt .body{font-size:4.6cqi;line-height:1.28;font-weight:700;margin-top:0;font-family:var(--s-hf)}
+.slide .stmt .body.sz-s{font-size:3.4cqi}.slide .stmt .body.sz-l{font-size:5.8cqi}.slide .stmt .body.sz-xl{font-size:7cqi}
+.slide .stmt .body p{margin-bottom:1.2cqi}
+/* ---- shapes ---- */
+svg.pic.shp{overflow:visible;pointer-events:none}
+/* ---- editor: slide style + shape controls ---- */
+.stylef .stylerow{display:flex;align-items:center;gap:10px;margin:6px 0}
+.stylef .stylerow label{min-width:110px;font-weight:400;margin:0}
+.stylef input[type=color],.picrow input[type=color]{width:42px;height:30px;padding:2px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+.shapeadd{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.plab{font-size:13px;color:var(--mute);min-width:44px}
+.shaperow .prow2{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px}
+.sthumb{display:flex;align-items:center;justify-content:center;background:#f5f7fa;position:relative;overflow:hidden}
+.sthumb svg.pic{position:static!important;width:70%!important;height:auto!important;max-height:80%;left:auto!important;top:auto!important}
+.shaperow .prow2{flex-wrap:wrap}
+.shaperow .prow2 select{width:auto;flex:1 1 100px;min-width:100px}
+.shaperow .prow2 .chk{white-space:nowrap}
