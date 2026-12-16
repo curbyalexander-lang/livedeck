@@ -2,11 +2,11 @@
 // Students follow the presenter by default, can page back through slides already shown (never ahead),
 // take private notes on each slide (saved on their device), and save the slides, the presenter's
 // drawings, revealed results, and their notes as a PDF.
-import { TYPES, esc, phonePics, renderSlide } from './types.js?v=2.3';
+import { TYPES, esc, phonePics, renderSlide, groupList, groupName, groupPrompt } from './types.js?v=2.3';
 import { normalize, loadFonts, FONTS } from './themes.js?v=2.3';
 import { paintStrokes } from './ink.js?v=2.3';
 
-const READABLE = ['title', 'text', 'split']; // slides whose text is also shown below the picture on small screens
+const READABLE = ['title', 'text', 'split', 'groupshow']; // slides whose text is also shown below the picture on small screens
 
 export async function mount(root, store, arg) {
   const code = String(arg || '').toUpperCase();
@@ -144,8 +144,8 @@ export async function mount(root, store, arg) {
         pc.innerHTML = `<h2>${esc(s.prompt || s.title || '')}</h2><div id="ctl"></div>`;
         const ctl = $('#ctl'), live = (session.live || {})[s.id];
         liveN = live == null ? null : (typeof live === 'string' ? live : live.n);
-        const pctx = { mode: 'phone', theme, live, value: mine[s.id] };
-        T.mount(s, ctl, mine[s.id], v => { mine[s.id] = v; send(s.type === 'words' ? `Sent “${v}”. You can change it anytime.` : null); }, pctx);
+        const pctx = { mode: 'phone', theme, live, value: mine[s.id], uid, lastGroup: mine._grp };
+        T.mount(s, ctl, mine[s.id], v => { mine[s.id] = v; if (s.type === 'groups') mine._grp = v; send(s.type === 'words' ? `Sent “${v}”. You can change it anytime.` : s.type === 'groups' ? 'Group saved.' : null); }, pctx);
         if (T.after && s.type !== 'custom') T.after(s, ctl, pctx, false);
         if (T.interactive && session.reveal && session.reveal[s.id]) saved('Results are up on the screen.');
       }
@@ -159,22 +159,27 @@ export async function mount(root, store, arg) {
   function exportTxt() {
     const lines = [`${session.title || 'Presentation'} — my notes`, new Date().toLocaleDateString(), ''];
     session.slides.slice(0, lastSlide() + 1).forEach((s, i) => {
-      lines.push(`Slide ${i + 1}: ${s.title || s.heading || s.prompt || TYPES[s.type]?.label || ''}`);
+      lines.push(`Slide ${i + 1}: ${s.title || s.heading || s.prompt || s.label || TYPES[s.type]?.label || ''}`);
       lines.push(notes[s.id] ? notes[s.id] : '(no notes)'); lines.push('');
     });
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain' }));
     a.download = (session.title || 'notes').replace(/[^\w-]+/g, '_') + '_notes.txt'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
+  // On a group slide, the student's own copy includes their group's prompt
+  function myGroup(s) {
+    const g = s.type === 'groups' ? mine[s.id] : null, gp = Number.isInteger(g) ? groupList(s)[g] : null;
+    return gp ? `<div class="pnotes gmine"><p class="pnum">My group: ${esc(groupName(s, g))}</p><div class="gcard">${groupPrompt(gp)}</div></div>` : '';
+  }
   async function exportPdf() {
     const list = session.slides.slice(0, lastSlide() + 1);
     const pr = document.createElement('div'); pr.id = 'printroot'; pr.className = 'handout';
     pr.innerHTML = list.map((s, i) => {
       const T = TYPES[s.type] || {}, v = T.interactive ? results(s) : null;
-      const html = renderSlide(s, { mode: 'export', exporting: true, theme, values: v || [], reveal: !!v, live: (session.live || {})[s.id] });
+      const html = renderSlide(s, { mode: 'export', exporting: true, audience: true, theme, values: v || [], reveal: !!v, live: (session.live || {})[s.id] });
       return `<section class="ppage">${i === 0 ? `<p class="pdoc"><b>${esc(session.title || 'Presentation')}</b> · ${esc(new Date().toLocaleDateString())}</p>` : ''}
         <div class="pslidewrap">${html}<canvas class="pink" data-i="${i}"></canvas></div>
-        <div class="pnotes"><p class="pnum">Slide ${i + 1} · My notes</p>${notes[s.id] ? `<p>${esc(notes[s.id]).replace(/\n/g, '<br>')}</p>` : '<p class="muted">No notes.</p>'}</div></section>`;
+        ${myGroup(s)}<div class="pnotes"><p class="pnum">Slide ${i + 1} · My notes</p>${notes[s.id] ? `<p>${esc(notes[s.id]).replace(/\n/g, '<br>')}</p>` : '<p class="muted">No notes.</p>'}</div></section>`;
     }).join('');
     document.body.appendChild(pr);
     pr.querySelectorAll('.ppage').forEach((pg, i) => { const s = list[i], T = TYPES[s.type]; if (T && T.after && !T.interactive && s.type !== 'custom') T.after(s, pg, { mode: 'export', live: (session.live || {})[s.id] }, false); });
@@ -203,7 +208,7 @@ export async function mount(root, store, arg) {
     if (JSON.stringify(slide) !== sig || wasEnded !== ended) { drawView(); return; }
     chrome();
     const T = TYPES[slide.type], live = (s.live || {})[slide.id], n = live == null ? null : (typeof live === 'string' ? live : live.n);
-    if (T && T.after && n !== liveN && $('#ctl')) { liveN = n; T.after(slide, $('#ctl'), { mode: 'phone', live, value: mine[slide.id] }, true); }
+    if (T && T.after && n !== liveN && $('#ctl')) { liveN = n; T.after(slide, $('#ctl'), { mode: 'phone', live, value: mine[slide.id], uid }, true); }
     if (T && T.run && !T.interactive) drawVisual(); // e.g. the wheel spun
     if (T && T.interactive && s.reveal && s.reveal[slide.id]) saved('Results are up on the screen.');
   });

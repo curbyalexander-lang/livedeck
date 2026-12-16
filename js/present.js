@@ -2,7 +2,7 @@
 // follows the session state, so it can be driven by its own keys/buttons OR by the presenter
 // remote on your phone or iPad (#remote-CODE). Opening #screen-CODE shows the display for a
 // session that's already running (e.g. started from your iPad).
-import { TYPES, renderSlide, esc } from './types.js?v=2.3';
+import { TYPES, renderSlide, esc, assignGroups, groupMap } from './types.js?v=2.3';
 import { createInk } from './ink.js?v=2.3';
 import { prepare, valuesFor, downloadCsv, qrSvg, inkSync, answerList, makeAnswerSlide, openAnswerPicker, openQuestions, linkify } from './live.js?v=2.3';
 import * as CFG from './config.js?v=2.3';
@@ -85,6 +85,22 @@ export async function display(root, store, { deckId, code }) {
     slot.innerHTML = renderSlide(s, ctx(s));
     if (T.after) T.after(s, slot, ctx(s), animate);
     ink.setSlide(s.id); buttons();
+    if (!gBusy) groupSync();
+  }
+  // Group prompts: record who is in which group (students' picks, or even automatic groups) in the
+  // session's live state, so each phone shows its own group's prompt and the screen shows counts.
+  let gBusy = false;
+  function groupSync(shuffle = false) {
+    if (ended) return;
+    let next = null;
+    slides.forEach((s, i) => {
+      if (s.type !== 'groups' || i > Math.max(reached, cur)) return;
+      const a = assignGroups(s, responses, live, slides, shuffle && i === cur);
+      if (a) (next ||= { ...live })[s.id] = { n: Date.now(), a };
+    });
+    if (!next) return;
+    live = next; push({ live });
+    if (slides[cur].type === 'groups') { gBusy = true; try { refresh(); } finally { gBusy = false; } }
   }
   function refresh() { const s = slides[cur], T = TYPES[s.type] || {}; if (T.update) { T.update(s, $('#slot'), ctx(s)); buttons(); } else draw(); }
   function buttons() {
@@ -92,7 +108,8 @@ export async function display(root, store, { deckId, code }) {
     $('#num').textContent = `${cur + 1} / ${slides.length}`;
     $('#prev').disabled = cur === 0 || ended; $('#next').disabled = cur === slides.length - 1 || ended;
     $('#reveal').hidden = !T.interactive; $('#reveal').textContent = reveal[s.id] ? 'Hide results' : 'Reveal results'; $('#reveal').classList.toggle('on', !!reveal[s.id]);
-    $('#act').hidden = !T.action; $('#act').textContent = T.action || '';
+    const shuf = s.type === 'groups' && s.mode === 'auto' && !ended;
+    $('#act').hidden = !T.action && !shuf; if (!$('#act').classList.contains('confirm')) $('#act').textContent = shuf ? 'Reshuffle groups' : (T.action || '');
     $('#use').hidden = !['open', 'words'].includes(s.type) || ended;
     $('#notes').textContent = s.notes || 'No notes for this slide.';
     counts();
@@ -113,7 +130,7 @@ export async function display(root, store, { deckId, code }) {
     ended = true; try { sessionStorage.removeItem(KEY); } catch (e) { }
     $('#slot').innerHTML = `<div class="slide"><div class="tcenter"><h1 class="big">Session ended</h1><p class="sub">${responses.length} ${responses.length === 1 ? 'participant' : 'participants'} · results saved</p>
       <div class="endbtns"><a class="btn primary" href="#edit-${esc(deckId)}">Edit this presentation</a><a class="btn" href="#decks">Back to presentations</a><button class="btn" id="endcsv">Download results (CSV)</button></div></div></div>`;
-    $('#endcsv').onclick = () => downloadCsv(deck.title, code, slides, responses);
+    $('#endcsv').onclick = csv;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
     $('#end').hidden = true; $('#exit').textContent = 'Back to presentations'; showJoin = false; showBadge = false; overlays(); buttons();
   }
@@ -140,7 +157,13 @@ export async function display(root, store, { deckId, code }) {
   }
 
   $('#prev').onclick = () => go(cur - 1); $('#next').onclick = () => go(cur + 1);
-  $('#reveal').onclick = toggleReveal; $('#act').onclick = action; $('#fs').onclick = fullscreen;
+  $('#reveal').onclick = toggleReveal;
+  $('#act').onclick = () => {
+    if (slides[cur].type !== 'groups') return action();
+    const b = $('#act'); // reshuffling moves everyone, so it takes a second click
+    if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Click again to reshuffle'; setTimeout(() => { b.classList.remove('confirm'); buttons(); }, 3000); return; }
+    b.classList.remove('confirm'); groupSync(true); buttons();
+  }; $('#fs').onclick = fullscreen;
   $('#jbtn').onclick = () => setJoin(!showJoin);
   $('#jclose').onclick = () => { showBadge = true; setJoin(false); };
   $('#bhide').onclick = () => { showBadge = false; overlays(); };
@@ -159,7 +182,13 @@ export async function display(root, store, { deckId, code }) {
     if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Click again to end'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'End session'; }, 3000); return; }
     await push({ open: false }); showEnded();
   };
-  $('#csv').onclick = () => downloadCsv(deck.title, code, slides, responses);
+  // Results CSV. For group slides, the group comes from the assignments this screen made (the latest, after any reshuffle).
+  function csv() {
+    const gsl = slides.filter(s => s.type === 'groups');
+    const rows = gsl.length ? responses.map(p => { const r = { ...(p.r || {}) }; gsl.forEach(s => { const g = groupMap(live[s.id])[p.uid]; if (g != null) r[s.id] = g; }); return { ...p, r }; }) : responses;
+    downloadCsv(deck.title, code, slides, rows);
+  }
+  $('#csv').onclick = csv;
 
   // ---- students' answers -> a spinner or ranking slide, right after this one ----
   $('#use').onclick = () => openAnswerPicker({
@@ -209,7 +238,7 @@ export async function display(root, store, { deckId, code }) {
 
   const unsubR = store.watchResponses(code, list => {
     responses = list.sort((a, b) => (a.uid < b.uid ? -1 : 1));
-    publishSoon();
+    publishSoon(); groupSync();
     if (!ended && TYPES[slides[cur].type]?.interactive) refresh(); else counts();
   });
   // Share revealed results with the audience (anonymous answer lists only), so students can see and

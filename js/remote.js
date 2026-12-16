@@ -46,7 +46,7 @@ export async function mount(root, store, arg) {
   const ink = createInk($('#rink'), { storageKey: 'livedeck:rink:' + code, onCommit: sync.onCommit, onLive: sync.onLive, barParent: $('#rinkbar'), toggleButton: false });
   const push = patch => store.updateSession(code, patch).catch(e => console.warn('Session update failed', e));
   const onLive = v => { const s = slides[cur]; let j; try { j = JSON.stringify(v); } catch (e) { return; } live = { ...live, [s.id]: j }; push({ live }); refresh(); };
-  const ctx = (s, extra = {}) => ({ mode: 'present', theme, onLive, thumb: s.type === 'video', values: valuesFor(responses, s), reveal: !!reveal[s.id], live: live[s.id] ?? null, ...extra });
+  const ctx = (s, extra = {}) => ({ mode: 'present', remote: true, theme, onLive, thumb: s.type === 'video', values: valuesFor(responses, s), reveal: !!reveal[s.id], live: live[s.id] ?? null, ...extra });
 
   function draw(animate = false) {
     const s = slides[cur], T = TYPES[s.type] || {};

@@ -103,6 +103,75 @@ function spinTo(root, s, live, animate, mode) {
   if (animate && !reduce) { pick(null, 'Spinning…'); root._spinT = setTimeout(() => pick(live.idx), 3300); } else pick(live.idx);
 }
 
+// ---------- group prompts: each group gets its own question, quote, or picture ----------
+// A "groups" slide holds s.groups = [{ name, kind: 'question'|'quote'|'picture', text, by, src, alt }].
+// Who is in which group lives in the session's live state: live[slideId] = { n, a: { uid: groupIndex } }.
+// The display writes it (from students' picks, or by assigning evenly); each phone shows only its own group.
+export const GROUP_KINDS = [['question', 'Discussion question'], ['quote', 'Quote'], ['picture', 'Picture']];
+export const groupList = s => (Array.isArray(s && s.groups) ? s.groups : []).slice(0, 8);
+export const groupName = (s, g) => { const x = groupList(s)[g]; return (x && String(x.name || '').trim()) || `Group ${g + 1}`; };
+export const groupMap = live => { const a = live && typeof live === 'object' && live.a; return a && typeof a === 'object' ? a : {}; };
+export function groupPrompt(gp) {
+  gp = gp || {};
+  if (gp.kind === 'picture') return `<figure class="gpic">${safeUrl(gp.src) ? `<img src="${esc(safeUrl(gp.src))}" alt="${esc(gp.alt || '')}">` : '<div class="ph">Add a picture in the panel</div>'}${gp.by ? `<figcaption>${esc(gp.by)}</figcaption>` : ''}</figure>`;
+  if (gp.kind === 'quote') return `<blockquote class="gquote"><div class="gqt">${richText(gp.text || '')}</div>${gp.by ? `<p class="gby">— ${esc(gp.by)}</p>` : ''}</blockquote>`;
+  return `<div class="gq">${richText(gp.text || '')}</div>`;
+}
+function groupsStage(s, ctx) {
+  const gs = groupList(s);
+  // You see every group's prompt while editing, on your presenter remote, and in exports you make.
+  // The projected screen and students' devices never get this view.
+  const a = groupMap(ctx.live), cnt = gs.map(() => 0); Object.values(a).forEach(g => { if (cnt[g] != null) cnt[g]++; });
+  const people = i => `${cnt[i]} ${cnt[i] === 1 ? 'person' : 'people'}`;
+  if (ctx.mode === 'edit' || ctx.mode === 'thumb' || ctx.thumb || ctx.remote || (ctx.exporting && !ctx.audience))
+    return `${h1(s.title, 'title', true)}${s.ins && !ctx.exporting ? `<div class="gins">${richText(s.ins)}</div>` : ''}
+    <div class="ggrid n${gs.length}">${gs.map((gp, i) => `<div class="gcell"><p class="glbl">${esc(groupName(s, i))}${ctx.remote && ctx.mode === 'present' ? ` · ${people(i)}` : ''}</p>${groupPrompt(gp)}</div>`).join('')}</div>
+    ${ctx.mode === 'edit' ? '<p class="foot">Only you see all the prompts. The big screen shows the instructions; each device shows only its group’s prompt.</p>' : ''}`;
+  const live = ctx.mode === 'present'; // counts on the big screen and your remote
+  return `${h1(s.title, 'title', true)}${s.ins ? body(s.ins, { size: 'l' }, 'ins') : ''}
+    <div class="gchips">${gs.map((_, i) => `<span class="gchip"><b>${esc(groupName(s, i))}</b>${live ? `<small>${people(i)}</small>` : ''}</span>`).join('')}</div>
+    <p class="foot">${s.mode === 'auto' ? 'Your device shows your group and its prompt.' : 'Pick your group on your device to see its prompt.'}</p>`;
+}
+// The phone control: pick a group (or wait to be assigned), then see only that group's prompt.
+function groupPhone(el) {
+  const st = el._g, { s, ctx } = st, gs = groupList(s), n = gs.length, ok = g => Number.isInteger(g) && g >= 0 && g < n;
+  let g = null;
+  if (s.mode === 'auto') {
+    const x = groupMap(ctx.live)[ctx.uid];
+    if (ok(x)) { g = x; if (st.v !== g) { st.v = g; st.submit(g); } } // keep a record of the group with this student's answers
+  } else if (ok(st.v)) g = st.v;
+  if (s.mode === 'auto' && g == null) el.innerHTML = '<p class="look">Finding your group…</p><p class="hint">Your group and its prompt will appear here in a moment.</p>';
+  else if (g == null || st.changing) el.innerHTML = `<p class="look">Which group are you in?</p>${gs.map((_, i) => `<button class="opt${i === g ? ' sel' : ''}" data-g="${i}">${esc(groupName(s, i))}</button>`).join('')}`;
+  else el.innerHTML = `<div class="gcard"><p class="gname">You’re in <b>${esc(groupName(s, g))}</b></p>${groupPrompt(gs[g])}</div>${s.mode === 'auto' ? '' : '<button class="btn small gchg">Change group</button>'}`;
+  el.onclick = e => {
+    const b = e.target.closest('[data-g]');
+    if (b) { st.v = +b.dataset.g; st.changing = false; st.submit(st.v); groupPhone(el); return; }
+    if (e.target.closest('.gchg')) { st.changing = true; groupPhone(el); }
+  };
+}
+const sameMap = (x, y) => { const k = Object.keys(x); return k.length === Object.keys(y).length && k.every(u => x[u] === y[u]); };
+// Work out who is in which group on a groups slide. Returns the new map, or null if nothing changed.
+//   pick mode: from each student's choice.  auto mode: keep existing places; newcomers reuse their group
+//   from an earlier group slide when it exists here, otherwise go to the smallest group. shuffle: start over.
+export function assignGroups(s, responses, live, slides, shuffle) {
+  const n = groupList(s).length; if (!n) return null;
+  const ok = g => Number.isInteger(g) && g >= 0 && g < n, old = groupMap(live[s.id]), a = {};
+  const uids = responses.map(r => r.uid).filter(Boolean).sort();
+  if (s.mode !== 'auto') responses.forEach(r => { const v = r.r && r.r[s.id]; if (ok(v)) a[r.uid] = v; });
+  else {
+    const cnt = Array(n).fill(0), todo = [];
+    if (shuffle) { todo.push(...uids); for (let i = todo.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [todo[i], todo[j]] = [todo[j], todo[i]]; } }
+    else for (const u of uids) { if (ok(old[u])) { a[u] = old[u]; cnt[old[u]]++; } else todo.push(u); }
+    for (const u of todo) {
+      let g = null;
+      if (!shuffle) for (const o of slides) { if (o.type === 'groups' && o.id !== s.id && ok(groupMap(live[o.id])[u])) { g = groupMap(live[o.id])[u]; break; } }
+      if (g == null) g = cnt.indexOf(Math.min(...cnt));
+      a[u] = g; cnt[g]++;
+    }
+  }
+  return sameMap(a, old) ? null : a;
+}
+
 // ---------- the registry ----------
 export const TYPES = {
   title: {
@@ -242,6 +311,33 @@ export const TYPES = {
     after: (s, root, ctx, animate) => spinTo(root, s, ctx.live, animate, ctx.mode),
     run(s, prev) { const k = list(s.items, 12).length; let idx = Math.floor(Math.random() * k); if (prev && k > 1 && idx === prev.idx) idx = (idx + 1) % k; return { idx, n: Date.now() }; },
     mount(s, el) { el.innerHTML = `<div class="pwheel">${wheel(list(s.items, 12))}</div><p class="result" data-res></p>`; }
+  },
+  groups: {
+    label: 'Group prompts', group: 'Interactive', blurb: 'Each group sees only its own question, quote, or picture on their devices; class slides for each follow',
+    defaults: { title: 'Group discussion', ins: 'Look at your device for your group’s prompt, and talk it over together.', mode: 'pick', reveal: 'yes',
+      groups: [1, 2, 3].map(i => ({ name: '', kind: 'question', text: `Discussion question for Group ${i}`, by: '', src: '', alt: '' })) },
+    fields: [F('title', 'Heading'), F('ins', 'Instructions on the big screen', 'textarea', 'Everyone sees this. Each device shows only its own group’s prompt.'),
+      F('mode', 'How students get a group', 'select', '', [['pick', 'Students pick their group'], ['auto', 'LiveDeck assigns groups evenly']]),
+      F('groups', 'Groups and their prompts', 'groups', '2 to 8 groups. Students can’t see other groups’ prompts until you reach the class slides.'),
+      F('reveal', 'Class discussion slides', 'select', '', [['yes', 'Add a slide for each group after this one'], ['no', 'Don’t add them']])],
+    stage: (s, ctx) => groupsStage(s, ctx),
+    valid: (s, v) => Number.isInteger(v) && v >= 0 && v < groupList(s).length,
+    describe: (s, v) => groupName(s, v),
+    mount(s, el, v, submit, ctx = {}) {
+      const ok = Number.isInteger(v) && v >= 0 && v < groupList(s).length, last = ctx.lastGroup;
+      el._g = { s, ctx, submit, v: ok ? v : null, changing: false };
+      // Already picked a group earlier in this session? Start there (they can change it).
+      if (!ok && s.mode !== 'auto' && Number.isInteger(last) && last >= 0 && last < groupList(s).length) { el._g.v = last; submit(last); }
+      groupPhone(el);
+    },
+    after(s, root, ctx) { if (!ctx || ctx.mode !== 'phone' || !root._g) return; root._g.ctx = { ...root._g.ctx, ...ctx }; groupPhone(root); }
+  },
+  groupshow: {
+    label: 'Group prompt (class view)', group: 'Interactive', hidden: true, blurb: 'One group’s prompt, shown to the whole class',
+    defaults: { heading: '', from: '', g: 0, label: 'Group 1', kind: 'question', text: '', by: '', src: '', alt: '' },
+    fields: [F('heading', 'Heading', 'text', 'Leave blank to use the group’s name.'), F('from', 'Prompt', 'groupsrc')],
+    stage: s => `${h1(s.heading || s.label, 'heading')}<div class="gshow">${groupPrompt(s)}</div>`,
+    phone: s => `<h2>${esc(s.heading || s.label)}</h2>${s.kind === 'picture' ? (s.by ? `<p class="look">${esc(s.by)}</p>` : '') : `<div class="pbody">${groupPrompt(s)}</div>`}`
   }
 };
 
