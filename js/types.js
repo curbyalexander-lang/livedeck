@@ -264,10 +264,13 @@ export const TYPES = {
     valid(s, v) { const k = list(s.items, 8).length; return Array.isArray(v) && v.length === k && new Set(v).size === k && v.every(x => Number.isInteger(x) && x >= 0 && x < k); },
     sim(s, rnd) { const a = [...list(s.items, 8).keys()]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; },
     viz(s, v) {
-      const its = list(s.items, 8), k = its.length, sum = Array(k).fill(0);
-      v.forEach(o => o.forEach((it, pos) => sum[it] += pos + 1));
-      const avg = sum.map(x => v.length ? x / v.length : 0), order = [...its.keys()].sort((a, b) => avg[a] - avg[b]);
-      return rows(order.map((i, r) => ({ label: its[i], num: r + 1, f: 'items', i, pct: v.length ? (k + 1 - avg[i]) / k * 100 : 0, top: r === 0 && v.length > 0, right: `<small>avg rank</small> ${avg[i].toFixed(1)}` })));
+      // Points: a #1 pick earns as many points as there are items, the last pick earns 1.
+      // Most points = the group's top choice, so the biggest number goes with the longest bar.
+      const its = list(s.items, 8), k = its.length, pts = Array(k).fill(0);
+      v.forEach(o => o.forEach((it, pos) => pts[it] += k - pos));
+      const order = [...its.keys()].sort((a, b) => pts[b] - pts[a]), most = k * v.length;
+      return `<div class="rankres">${rows(order.map((i, r) => ({ label: its[i], num: r + 1, f: 'items', i, pct: most ? pts[i] / most * 100 : 0, top: r === 0 && v.length > 0, right: `${pts[i]} <small>${pts[i] === 1 ? 'pt' : 'pts'}</small>` })))}
+        <p class="rcap">A #1 pick earns ${k} points, a #2 pick ${k - 1}, down to 1 point for last.</p></div>`;
     },
     mount(s, el, v, submit) {
       // Every move is saved right away, so a student's order counts even if they never press the button.
