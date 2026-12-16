@@ -32,6 +32,8 @@ async function firebaseStore() {
     async createDeck(deck) { const ref = F.doc(F.collection(db, 'decks')); await F.setDoc(ref, clean({ ...deck, id: undefined, owner: user.uid, updatedAt: Date.now() })); return ref.id; },
     async saveDeck(deck) { const { id, ...rest } = deck; await F.setDoc(F.doc(db, 'decks', id), clean({ ...rest, owner: user.uid, updatedAt: Date.now() })); },
     deleteDeck: id => F.deleteDoc(F.doc(db, 'decks', id)),
+    // Moving a deck to a folder changes only its folder, not its 'edited' time.
+    setDeckFolder: (id, folder) => F.updateDoc(F.doc(db, 'decks', id), { folder }),
     async getSession(code) { const d = await F.getDoc(F.doc(db, 'sessions', code)); return d.exists() ? d.data() : null; },
     async createSession(data) {
       for (let t = 0; t < 8; t++) {
@@ -95,6 +97,7 @@ function localStore() {
     async createDeck(deck) { const id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const all = get('decks') || {}; all[id] = clean({ ...deck, id, owner: 'local', updatedAt: Date.now() }); set('decks', all); return id; },
     async saveDeck(deck) { const all = get('decks') || {}; all[deck.id] = clean({ ...deck, updatedAt: Date.now() }); set('decks', all); },
     async deleteDeck(id) { const all = get('decks') || {}; delete all[id]; set('decks', all); },
+    async setDeckFolder(id, folder) { const all = get('decks') || {}; if (all[id]) { all[id].folder = folder; set('decks', all); } },
     getSession: async code => get('s:' + code),
     async createSession(data) { let code; do code = makeCode(); while (get('s:' + code)); set('s:' + code, clean({ ...data, owner: 'local', createdAt: Date.now() })); set('r:' + code, {}); return code; },
     async updateSession(code, patch) { const s = get('s:' + code); if (s) set('s:' + code, clean({ ...s, ...patch })); },
