@@ -270,14 +270,16 @@ export const TYPES = {
       return rows(order.map((i, r) => ({ label: its[i], num: r + 1, f: 'items', i, pct: v.length ? (k + 1 - avg[i]) / k * 100 : 0, top: r === 0 && v.length > 0, right: `<small>avg rank</small> ${avg[i].toFixed(1)}` })));
     },
     mount(s, el, v, submit) {
-      const its = list(s.items, 8); let o = (Array.isArray(v) ? v : [...its.keys()]).slice(); let locked = Array.isArray(v);
+      // Every move is saved right away, so a student's order counts even if they never press the button.
+      // The button is only needed to send the starting order unchanged.
+      const its = list(s.items, 8); let o = (Array.isArray(v) ? v : [...its.keys()]).slice(); let sent = Array.isArray(v);
       const draw = () => {
-        el.innerHTML = `<ol class="slist">${o.map((it, p) => `<li><span class="rk">${p + 1}</span><span class="nm">${esc(its[it])}</span><button class="mv" data-p="${p}" data-d="-1" aria-label="Move up"${p === 0 ? ' disabled' : ''}>↑</button><button class="mv" data-p="${p}" data-d="1" aria-label="Move down"${p === o.length - 1 ? ' disabled' : ''}>↓</button></li>`).join('')}</ol><button class="pbtn lock">${locked ? 'Update my ranking' : 'Lock in my ranking'}</button>`;
+        el.innerHTML = `<p class="hint">1 = your top choice. Use ↑ ↓ to put them in order.</p><ol class="slist">${o.map((it, p) => `<li><span class="rk">${p + 1}</span><span class="nm">${esc(its[it])}</span><button class="mv" data-p="${p}" data-d="-1" aria-label="Move ${esc(its[it])} up"${p === 0 ? ' disabled' : ''}>↑</button><button class="mv" data-p="${p}" data-d="1" aria-label="Move ${esc(its[it])} down"${p === o.length - 1 ? ' disabled' : ''}>↓</button></li>`).join('')}</ol>${sent ? '<p class="hint">Your ranking is saved. You can keep changing it.</p>' : '<button class="pbtn lock">Submit this order</button>'}`;
       };
       el.onclick = e => {
         const m = e.target.closest('.mv');
-        if (m) { const p = +m.dataset.p, q = p + +m.dataset.d; [o[p], o[q]] = [o[q], o[p]]; draw(); return; }
-        if (e.target.closest('.lock')) { locked = true; submit(o.slice()); draw(); }
+        if (m) { const p = +m.dataset.p, q = p + +m.dataset.d; [o[p], o[q]] = [o[q], o[p]]; sent = true; submit(o.slice()); draw(); return; }
+        if (e.target.closest('.lock')) { sent = true; submit(o.slice()); draw(); }
       };
       draw();
     }
