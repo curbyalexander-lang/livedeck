@@ -575,3 +575,47 @@ svg.pic.shp{overflow:visible;pointer-events:none}
 .shaperow .prow2{flex-wrap:wrap}
 .shaperow .prow2 select{width:auto;flex:1 1 100px;min-width:100px}
 .shaperow .prow2 .chk{white-space:nowrap}
+/* ---- group prompts ---- */
+.gins{font-size:1.6cqi;color:var(--s-mute);margin-top:.8cqi}.gins p{margin:0}
+.ggrid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,1fr);grid-auto-rows:1fr;gap:1.6cqi;margin-top:2cqi}
+.ggrid.n3,.ggrid.n5,.ggrid.n6{grid-template-columns:repeat(3,1fr)}
+.ggrid.n7,.ggrid.n8{grid-template-columns:repeat(4,1fr)}
+.gcell{border:.2cqi solid var(--s-line);border-radius:1.2cqi;padding:1.3cqi 1.6cqi;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.glbl{margin:0 0 .7cqi;font-size:1.5cqi;font-weight:700;color:var(--s-acc)}
+.gcell .gq,.gcell .gqt{font-size:1.8cqi;line-height:1.35}
+.gcell .gq p,.gcell .gqt p{margin:0 0 .7cqi}
+.gcell .gquote{margin:0;border-left:.5cqi solid var(--s-acc);padding-left:1.2cqi}
+.gcell .gby{font-size:1.5cqi;color:var(--s-mute);margin:.5cqi 0 0}
+.gcell .gpic{flex:1;min-height:0;margin:0;display:flex;flex-direction:column}
+.gcell .gpic img{flex:1;min-height:0;width:100%;object-fit:contain}
+.gcell .gpic figcaption{font-size:1.4cqi;color:var(--s-mute);margin-top:.5cqi}
+.gcell .ph{min-height:6cqi;font-size:1.4cqi}
+.gchips{display:flex;flex-wrap:wrap;gap:1.4cqi;margin-top:auto;padding-top:2cqi}
+.gchip{display:flex;flex-direction:column;gap:.3cqi;border:.2cqi solid var(--s-line);border-radius:1.2cqi;padding:1.2cqi 2cqi;min-width:14cqi}
+.gchip b{font-size:2.2cqi;font-family:var(--s-hf)}.gchip small{font-size:1.6cqi;color:var(--s-mute)}
+.slide.sal-c .gchips{justify-content:center}
+.t-groups .foot{margin-top:1.6cqi}
+/* one group's prompt, shown to the whole class */
+.gshow{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;margin-top:2cqi}
+.gshow .gq,.gshow .gqt{font-size:4.2cqi;line-height:1.3;font-weight:700;font-family:var(--s-hf)}
+.gshow .gq p,.gshow .gqt p{margin:0 0 1.2cqi}
+.gshow .gquote{margin:0;border-left:.8cqi solid var(--s-acc);padding-left:3cqi}
+.gshow .gby{font-size:2.4cqi;color:var(--s-mute);margin:1.6cqi 0 0}
+.gshow .gpic{flex:1;min-height:0;margin:0;display:flex;flex-direction:column;align-items:center}
+.gshow .gpic img{flex:1;min-height:0;max-width:100%;object-fit:contain}
+.gshow .gpic figcaption{font-size:1.9cqi;color:var(--s-mute);margin-top:1cqi;text-align:center}
+.slide.sal-c .gshow{text-align:center}.slide.sal-c .gshow .gquote{border-left:0;padding-left:0}
+/* on a student's device */
+.gcard{border:2px solid var(--acc,#1d5fd1);border-radius:12px;padding:16px;margin:0 0 12px;background:#fff}
+.gname{margin:0 0 10px;font-size:15px;color:#555}.gname b{color:#000;font-size:19px}
+.gcard .gq,.gcard .gqt{font-size:20px;line-height:1.4}
+.gcard .gq p,.gcard .gqt p{margin:0 0 10px}
+.gcard .gquote,.aread .gquote{margin:0;border-left:4px solid var(--acc,#1d5fd1);padding-left:12px}
+.gcard .gby,.aread .gby{color:#555;margin:8px 0 0}
+.gcard .gpic{margin:0}.gcard .gpic img{width:100%;height:auto;border-radius:8px;display:block}
+.gcard .gpic figcaption{font-size:15px;color:#555;margin-top:6px}
+.gchg{margin-bottom:8px}
+.gmine{margin-top:8px}.gmine .gcard{border-width:1px}
+/* editor */
+.grpf .grp1{border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px}
+.grhead{display:flex;gap:6px;align-items:center}.grhead b{min-width:1.2em}.grhead input{flex:1}
