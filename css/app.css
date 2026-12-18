@@ -638,3 +638,7 @@ svg.pic.shp{overflow:visible;pointer-events:none}
 /* ranking results: how points work */
 .rankres{width:100%}
 .rcap{margin:1.6cqi 0 0;font-size:1.5cqi;color:var(--s-mute)}
+/* Accessibility: text for screen readers only, hotspot sliders, theme contrast note */
+.vh{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.hkeys{display:grid;gap:4px;margin-top:12px}.hkeys label{font-size:14px;font-weight:700;margin-top:6px}.hkeys input[type=range]{width:100%}
+.ccheck{margin:-4px 0 10px;color:var(--mute)}
