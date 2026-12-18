@@ -3,10 +3,10 @@
 // take private notes on each slide (saved on their device), and save the slides, the presenter's
 // drawings, revealed results, and their notes as a PDF.
 import { TYPES, esc, phonePics, renderSlide, groupList, groupName, groupPrompt } from './types.js?v=2.3';
-import { normalize, loadFonts, FONTS } from './themes.js?v=2.3';
+import { normalize, loadFonts, FONTS, readable } from './themes.js?v=2.3';
 import { paintStrokes } from './ink.js?v=2.3';
 
-const READABLE = ['title', 'text', 'split', 'groupshow']; // slides whose text is also shown below the picture on small screens
+const READABLE = ['title', 'text', 'split', 'groupshow', 'video']; // slides whose text (or, for video, a full-size link) is also shown below the picture on small screens
 
 export async function mount(root, store, arg) {
   const code = String(arg || '').toUpperCase();
@@ -31,7 +31,7 @@ export async function mount(root, store, arg) {
   const drawAsked = () => { const el = $('#asklist'); if (el) el.innerHTML = asked.length ? `<p class="hint">You sent:</p><ul class="asked">${asked.slice(-5).reverse().map(a => `<li>${esc(a.text)}</li>`).join('')}</ul>` : ''; };
   let mine = load(MKEY), notes = load(NKEY);
   let session = null, pub = {}, theme = null, view = -1, follow = true, liveIdx = 0, reached = 0, ended = false;
-  let registered = false, built = false, sendT = 0, noteT = 0, liveN = null, sig = '', visSig = '', inkSig = '';
+  let registered = false, built = false, sendT = 0, noteT = 0, liveN = null, sig = '', visSig = '', inkSig = '', announced = -1;
   const $ = s => root.querySelector(s);
 
   function send(msg) {
@@ -48,7 +48,8 @@ export async function mount(root, store, arg) {
     built = true;
     root.innerHTML = `<div class="phone aud" id="aud">
       <div class="ptop"><span class="ptl"><i class="dot" id="adot"></i><span id="atitle"></span></span><span id="astatus"></span></div>
-      <div class="anav"><button class="btn anb" id="aprev" aria-label="Previous slide">‹ Back</button><span class="apos" id="apos"></span><button class="btn anb" id="anext" aria-label="Next slide">Next ›</button></div>
+      <div class="anav"><button class="btn anb" id="aprev"><span aria-hidden="true">‹</span> Back</button><span class="apos" id="apos"></span><button class="btn anb" id="anext">Next <span aria-hidden="true">›</span></button></div>
+      <p class="vh" id="aann" aria-live="polite"></p>
       <div class="abanner" id="abanner" hidden><span id="abtext"></span><button class="btn small primary" id="alive">Back to live</button></div>
       <div id="avis"></div>
       <div id="pc"></div><p class="saved" id="saved" aria-live="polite"></p>
@@ -134,6 +135,8 @@ export async function mount(root, store, arg) {
   }
   function drawView() {
     const s = session.slides[view], T = TYPES[s && s.type];
+    // If focus was inside the content that's about to be replaced, it would fall to the top of the page.
+    const a = document.activeElement, lostFocus = !!a && ($('#pc').contains(a) || $('#avis').contains(a));
     sig = JSON.stringify(s); liveN = null;
     chrome(); drawVisual();
     const pc = $('#pc'); saved('');
@@ -152,6 +155,16 @@ export async function mount(root, store, arg) {
     } else pc.innerHTML = READABLE.includes(s.type) ? `<div class="aread">${T.phone(s)}</div>` : (s.pics && s.pics.length ? '' : '');
     $('#anotelbl').textContent = `My notes for slide ${view + 1}`;
     $('#anote').value = notes[s.id] || ''; $('#anotesaved').textContent = notes[s.id] ? 'Saved on this device' : '';
+    // Tell screen reader users the slide changed. If their focus was on the old slide, move it to the
+    // new slide's heading (which is read out) instead of letting it drop to the top of the page.
+    if (view !== announced) {
+      announced = view;
+      const name = s.title || s.heading || s.prompt || s.label || '', what = T && T.mount ? `, ${T.label.toLowerCase()} activity` : '';
+      const h = lostFocus && ($('#pc h2') || $('#apos'));
+      if (h) { h.tabIndex = -1; h.focus(); }
+      if (h && h.tagName === 'H2') $('#aann').textContent = '';
+      else $('#aann').textContent = `Slide ${view + 1} of ${session.slides.length}${name ? ': ' + name : ''}${what}.`;
+    }
   }
 
   // ---- export (student copy) ----
@@ -201,7 +214,7 @@ export async function mount(root, store, arg) {
     const wasEnded = ended; ended = !s.open;
     liveIdx = Math.max(0, Math.min(s.current || 0, s.slides.length - 1));
     reached = Math.max(reached, s.reached || 0, liveIdx);
-    if (!built) { build(); const st = $('#aud'); st.style.setProperty('--acc', theme.accent); st.style.setProperty('--hf', FONTS[theme.headFont].css); }
+    if (!built) { build(); const st = $('#aud'); st.style.setProperty('--acc', readable(theme.accent, '#ffffff', '#000000', 3)); st.style.setProperty('--hf', FONTS[theme.headFont].css); }
     if (follow && !ended) { if (view !== liveIdx) { view = liveIdx; drawView(); return; } }
     if (view < 0) { view = liveIdx; drawView(); return; }
     const slide = s.slides[view];

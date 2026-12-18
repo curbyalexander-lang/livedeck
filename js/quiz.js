@@ -9,6 +9,13 @@ export function quizTypes({ F, esc, rows }) {
   const seedRnd = seed => { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ h >>> 15, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; }; };
   const shuffled = (n, seed) => { const a = [...Array(n).keys()], r = seedRnd(seed); for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const LET = 'ABCDEFGH';
+  // Redraw a control, then put keyboard focus back on the same button, so students who use a keyboard
+  // or screen reader keep their place instead of being sent to the top of the page after each answer.
+  const keep = (el, draw) => {
+    const a = document.activeElement, sel = a && el.contains(a) ? a.tagName.toLowerCase() + [...a.attributes].filter(x => x.name.startsWith('data-')).map(x => `[${x.name}="${x.value}"]`).join('') : null;
+    draw(); if (sel) { const b = el.querySelector(sel); if (b) b.focus(); }
+  };
+  const pressed = on => ` aria-pressed="${!!on}"`;
 
   // ---------- True or False ----------
   const tf = {
@@ -29,8 +36,8 @@ export function quizTypes({ F, esc, rows }) {
     still: s => `<ol class="exlist tfl">${R(s.statements, 10).map(st => `<li>${esc(st.text)} <span class="tfo">True / False</span></li>`).join('')}</ol>`,
     mount(s, el, v, submit) {
       const st = R(s.statements, 10); let mine = Array.isArray(v) && v.length === st.length ? v.slice() : st.map(() => null);
-      const draw = () => { el.innerHTML = st.map((x, i) => `<div class="qcard"><p>${i + 1}. ${esc(x.text)}</p><div class="qbtns"><button class="qb${mine[i] === true ? ' sel' : ''}" data-i="${i}" data-v="1">True</button><button class="qb${mine[i] === false ? ' sel' : ''}" data-i="${i}" data-v="0">False</button></div></div>`).join(''); };
-      el.onclick = e => { const b = e.target.closest('.qb'); if (!b) return; mine[+b.dataset.i] = b.dataset.v === '1'; draw(); submit(mine.slice()); };
+      const draw = () => { el.innerHTML = st.map((x, i) => `<div class="qcard"><p id="tf-${i}">${i + 1}. ${esc(x.text)}</p><div class="qbtns" role="group" aria-labelledby="tf-${i}"><button class="qb${mine[i] === true ? ' sel' : ''}" data-i="${i}" data-v="1"${pressed(mine[i] === true)}>True</button><button class="qb${mine[i] === false ? ' sel' : ''}" data-i="${i}" data-v="0"${pressed(mine[i] === false)}>False</button></div></div>`).join(''); };
+      el.onclick = e => { const b = e.target.closest('.qb'); if (!b) return; mine[+b.dataset.i] = b.dataset.v === '1'; keep(el, draw); submit(mine.slice()); };
       draw();
     },
     describe: (s, v) => v.map((x, i) => `${i + 1}:${x === null ? '-' : x ? 'T' : 'F'}`).join(' ')
@@ -52,8 +59,8 @@ export function quizTypes({ F, esc, rows }) {
     still: s => `<ol class="exlist abc">${R(s.choices, 8).map(x => `<li>${esc(x.text)}</li>`).join('')}</ol>${s.multi === 'many' ? '<p class="wl">Select all that apply</p>' : ''}`,
     mount(s, el, v, submit) {
       const c = R(s.choices, 8), many = s.multi === 'many'; let mine = many ? (Array.isArray(v) ? v.slice() : []) : v;
-      const draw = () => { el.innerHTML = (many ? '<p class="hint">Select all that apply</p>' : '') + c.map((x, i) => `<button class="opt${(many ? mine.includes(i) : mine === i) ? ' sel' : ''}" data-i="${i}"><b>${LET[i]}.</b> ${esc(x.text)}</button>`).join(''); };
-      el.onclick = e => { const b = e.target.closest('.opt'); if (!b) return; const i = +b.dataset.i; if (many) { mine = mine.includes(i) ? mine.filter(x => x !== i) : [...mine, i].sort(); submit(mine.slice()); } else { mine = i; submit(i); } draw(); };
+      const draw = () => { el.innerHTML = (many ? '<p class="hint">Select all that apply</p>' : '') + c.map((x, i) => `<button class="opt${(many ? mine.includes(i) : mine === i) ? ' sel' : ''}" data-i="${i}"${pressed(many ? mine.includes(i) : mine === i)}><b>${LET[i]}.</b> ${esc(x.text)}</button>`).join(''); };
+      el.onclick = e => { const b = e.target.closest('.opt'); if (!b) return; const i = +b.dataset.i; if (many) { mine = mine.includes(i) ? mine.filter(x => x !== i) : [...mine, i].sort(); submit(mine.slice()); } else { mine = i; submit(i); } keep(el, draw); };
       draw();
     },
     describe: (s, v) => (Array.isArray(v) ? v : [v]).map(i => LET[i]).join(', ')
@@ -117,12 +124,21 @@ export function quizTypes({ F, esc, rows }) {
     mount(s, el, v, submit) {
       const dot = d => d ? `<i class="hdot mine" style="left:${(d[0] * 100).toFixed(2)}%;top:${(d[1] * 100).toFixed(2)}%"></i>` : '';
       let mine = Array.isArray(v) ? v : null;
-      el.innerHTML = `<p class="hint">Tap to place your dot. Tap again to move it.</p><div class="phot">${hsArea(s, dot(mine), false)}</div>`;
-      const wrap = el.querySelector('.hwrap');
+      const plot = !String(s.src || '').trim(), id = String(s.id || 'h').replace(/\W/g, '');
+      const xName = `Left to right${plot && (s.xl || s.xr) ? `: ${s.xl || 'left'} to ${s.xr || 'right'}` : ''}`, yName = `Top to bottom${plot && (s.yt || s.yb) ? `: ${s.yt || 'top'} to ${s.yb || 'bottom'}` : ''}`;
+      const pc = x => Math.round(x * 100), vtx = n => `${n}% from the left`, vty = n => `${n}% from the top`;
+      el.innerHTML = `<p class="hint">Tap to place your dot. Tap again to move it. Or use the two sliders below the picture.</p><div class="phot" aria-hidden="true">${hsArea(s, dot(mine), false)}</div>
+        <div class="hkeys">${!plot && s.alt ? `<p class="hint">Picture: ${esc(s.alt)}</p>` : ''}
+          <label for="hx-${id}">${esc(xName)}</label><input type="range" id="hx-${id}" min="0" max="100" step="1" value="${mine ? pc(mine[0]) : 50}" aria-valuetext="${vtx(mine ? pc(mine[0]) : 50)}">
+          <label for="hy-${id}">${esc(yName)}</label><input type="range" id="hy-${id}" min="0" max="100" step="1" value="${mine ? pc(mine[1]) : 50}" aria-valuetext="${vty(mine ? pc(mine[1]) : 50)}"></div>`;
+      const wrap = el.querySelector('.hwrap'), hx = el.querySelector('#hx-' + id), hy = el.querySelector('#hy-' + id);
+      const place = () => { wrap.querySelector('.hdots').innerHTML = dot(mine); hx.value = pc(mine[0]); hy.value = pc(mine[1]); hx.setAttribute('aria-valuetext', vtx(pc(mine[0]))); hy.setAttribute('aria-valuetext', vty(pc(mine[1]))); submit(mine.slice()); };
       wrap.addEventListener('pointerdown', e => {
         const r = wrap.getBoundingClientRect(); mine = [+Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)).toFixed(3), +Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)).toFixed(3)];
-        wrap.querySelector('.hdots').innerHTML = dot(mine); submit(mine.slice());
+        place();
       });
+      const fromSliders = () => { mine = [+(hx.value / 100).toFixed(3), +(hy.value / 100).toFixed(3)]; place(); };
+      hx.oninput = fromSliders; hy.oninput = fromSliders;
     },
     describe: (s, v) => `x ${v[0]}, y ${v[1]}${Number(s.tr) > 0 ? (inTarget(s, v) ? ' (in area)' : ' (outside)') : ''}`
   };
@@ -147,8 +163,8 @@ export function quizTypes({ F, esc, rows }) {
     still: s => `<div class="sortg">${cats(s).map(c => `<div class="sortc">${esc(c)}</div>`).join('')}</div><ul class="exlist sorti">${R(s.items, 10).map(it => `<li>${esc(it.text)}</li>`).join('')}</ul>`,
     mount(s, el, v, submit) {
       const c = cats(s), its = R(s.items, 10); let mine = Array.isArray(v) && v.length === its.length ? v.slice() : its.map(() => null);
-      const draw = () => { el.innerHTML = its.map((it, i) => `<div class="qcard"><p>${esc(it.text)}</p><div class="qbtns wrap">${c.map((x, k) => `<button class="qb${mine[i] === k ? ' sel' : ''}" data-i="${i}" data-k="${k}">${esc(x)}</button>`).join('')}</div></div>`).join(''); };
-      el.onclick = e => { const b = e.target.closest('.qb'); if (!b) return; mine[+b.dataset.i] = +b.dataset.k; draw(); submit(mine.slice()); };
+      const draw = () => { el.innerHTML = its.map((it, i) => `<div class="qcard"><p id="so-${i}">${esc(it.text)}</p><div class="qbtns wrap" role="group" aria-labelledby="so-${i}">${c.map((x, k) => `<button class="qb${mine[i] === k ? ' sel' : ''}" data-i="${i}" data-k="${k}"${pressed(mine[i] === k)}>${esc(x)}</button>`).join('')}</div></div>`).join(''); };
+      el.onclick = e => { const b = e.target.closest('.qb'); if (!b) return; mine[+b.dataset.i] = +b.dataset.k; keep(el, draw); submit(mine.slice()); };
       draw();
     },
     describe: (s, v) => { const c = cats(s), its = R(s.items, 10); return v.map((x, i) => `${its[i] ? its[i].text : i + 1}: ${x === null ? '-' : c[x]}`).join('; '); }

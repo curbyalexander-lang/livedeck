@@ -28,15 +28,31 @@ export const FONTS = {
 };
 
 export const PRESETS = [
-  { id: 'classic', name: 'Classic', bg: '#ffffff', ink: '#000000', accent: '#1d5fd1', highlight: '#e8590c', headFont: 'Arial', bodyFont: 'Arial' },
+  { id: 'classic', name: 'Classic', bg: '#ffffff', ink: '#000000', accent: '#1d5fd1', highlight: '#c54c0a', headFont: 'Arial', bodyFont: 'Arial' },
   { id: 'chalkboard', name: 'Chalkboard', bg: '#24392d', ink: '#f4f1e6', accent: '#f2c94c', highlight: '#ff8a65', headFont: 'Patrick Hand', bodyFont: 'Atkinson Hyperlegible' },
   { id: 'midnight', name: 'Midnight', bg: '#0f1726', ink: '#e8edf5', accent: '#5ab0ff', highlight: '#ffb020', headFont: 'Space Grotesk', bodyFont: 'Inter' },
-  { id: 'paper', name: 'Paper', bg: '#f6f2e9', ink: '#262320', accent: '#2f6f8f', highlight: '#d1495b', headFont: 'Merriweather', bodyFont: 'Source Sans 3' },
-  { id: 'royal', name: 'Royal', bg: '#ffffff', ink: '#1b1430', accent: '#4d1979', highlight: '#e0a100', headFont: 'Lexend', bodyFont: 'Lexend' },
-  { id: 'garden', name: 'Garden', bg: '#eef5ec', ink: '#1d3527', accent: '#2e7d4f', highlight: '#e07a1f', headFont: 'Nunito', bodyFont: 'Nunito' },
+  { id: 'paper', name: 'Paper', bg: '#f6f2e9', ink: '#262320', accent: '#2f6f8f', highlight: '#b74352', headFont: 'Merriweather', bodyFont: 'Source Sans 3' },
+  { id: 'royal', name: 'Royal', bg: '#ffffff', ink: '#1b1430', accent: '#4d1979', highlight: '#916913', headFont: 'Lexend', bodyFont: 'Lexend' },
+  { id: 'garden', name: 'Garden', bg: '#eef5ec', ink: '#1d3527', accent: '#2e7d4f', highlight: '#9c6222', headFont: 'Nunito', bodyFont: 'Nunito' },
   { id: 'contrast', name: 'High contrast', bg: '#000000', ink: '#ffffff', accent: '#ffd400', highlight: '#00e5ff', headFont: 'Atkinson Hyperlegible', bodyFont: 'Atkinson Hyperlegible' }
 ];
 export const DEFAULT_THEME = PRESETS[0];
+
+// ---- colour contrast (WCAG): 4.5:1 for ordinary text, 3:1 for large text, bars, and borders ----
+const rgb = c => { c = String(c).replace('#', ''); if (c.length === 3) c = [...c].map(x => x + x).join(''); return [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)); };
+const lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+export const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+// Returns colour c, nudged toward `toward` (usually the text colour) only as far as needed to reach
+// `min` contrast against bg. Colours that already pass come back unchanged.
+export function readable(c, bg, toward, min = 4.5) {
+  if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c || '') || contrast(c, bg) >= min) return c;
+  const a = rgb(c), b = rgb(toward);
+  for (let t = 0.05; t <= 1.0001; t += 0.05) {
+    const m = '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+    if (contrast(m, bg) >= min) return m;
+  }
+  return toward;
+}
 
 const hex = (v, d) => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(v || '')) ? v : d;
 const font = (v, d) => FONTS[v] ? v : d;
@@ -55,7 +71,11 @@ export function normalize(t) {
 // CSS custom properties for a slide's style attribute.
 export function themeStyle(t) {
   t = normalize(t);
-  let s = `--s-bg:${t.bg};--s-ink:${t.ink};--s-acc:${t.accent};--s-hot:${t.highlight};--s-hf:${FONTS[t.headFont].css};--s-bf:${FONTS[t.bodyFont].css};`;
+  // Accent (bars, borders, big words) needs 3:1 against the background; highlight also sits behind small
+  // "Correct" labels, so it needs 4.5:1. Colours that fall short are deepened on the slide automatically,
+  // which also fixes decks saved with older or custom colours.
+  const acc = readable(t.accent, t.bg, t.ink, 3), hot = readable(t.highlight, t.bg, t.ink, 4.5);
+  let s = `--s-bg:${t.bg};--s-ink:${t.ink};--s-acc:${acc};--s-hot:${hot};--s-hf:${FONTS[t.headFont].css};--s-bf:${FONTS[t.bodyFont].css};`;
   if (t.bgImage) {
     const p = Math.round(t.dim * 100);
     s += `background-image:linear-gradient(color-mix(in srgb,var(--s-bg) ${p}%,transparent),color-mix(in srgb,var(--s-bg) ${p}%,transparent)),url("${t.bgImage.replace(/["\\]/g, '')}");background-size:cover;background-position:center;`;

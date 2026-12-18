@@ -36,7 +36,7 @@ export async function mount(root, store, arg) {
   <div class="rdock">
     <div class="rtools"><button class="btn" id="rreveal">Reveal</button><button class="btn" id="ract"></button><button class="btn" id="ruse" hidden>Use answers</button><button class="btn" id="rq">Questions</button><button class="btn" id="rqhide" hidden>Hide question</button><button class="btn" id="rdraw">Draw</button>
       <button class="btn" id="rjoin">Join screen</button><button class="btn" id="rall">Slides</button><button class="btn ghost" id="rend">End</button></div>
-    <div class="rnav"><button class="btn rback" id="rprevb" aria-label="Previous slide">‹ Back</button><button class="btn primary rfwd" id="rnextb" aria-label="Next slide">Next ›</button></div>
+    <div class="rnav"><button class="btn rback" id="rprevb"><span aria-hidden="true">‹</span> Back</button><button class="btn primary rfwd" id="rnextb">Next <span aria-hidden="true">›</span></button></div>
   </div>
   <div class="modal" id="rgrid" hidden><div class="mbox"><div class="mhead"><h2>Jump to a slide</h2><button class="btn ghost" id="rgclose">Close</button></div><div class="rgrid" id="rgitems"></div></div></div>
   </div>`;

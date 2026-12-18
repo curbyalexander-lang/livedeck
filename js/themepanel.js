@@ -1,5 +1,5 @@
 // Theme picker and editor (opened from the authoring tool's Theme button).
-import { PRESETS, FONTS, normalize, swatch, loadFonts, DEFAULT_THEME } from './themes.js?v=2.3';
+import { PRESETS, FONTS, normalize, swatch, loadFonts, DEFAULT_THEME, contrast, readable } from './themes.js?v=2.3';
 import { renderSlide, TYPES } from './types.js?v=2.3';
 import { esc } from './util.js?v=2.3';
 
@@ -34,6 +34,7 @@ export async function openThemePanel({ store, deck, slide, ctxFor, onChange }) {
     const c = (k, label) => `<div class="field cfield"><label for="t-${k}">${label}</label><div class="crow"><input type="color" id="t-${k}" data-k="${k}" value="${six(t[k])}"><input type="text" data-hex="${k}" value="${esc(t[k])}" aria-label="${label} hex code" maxlength="7"></div></div>`;
     $('#thform').innerHTML = `<div class="field"><label for="t-name">Theme name</label><input id="t-name" data-k="name" value="${esc(t.name)}" maxlength="60"></div>
       <div class="cgrid">${c('bg', 'Background')}${c('ink', 'Text')}${c('accent', 'Accent (charts)')}${c('highlight', 'Highlight')}</div>
+      <p class="small ccheck" id="ccheck" aria-live="polite"></p>
       <div class="cgrid"><div class="field"><label for="t-hf">Heading font</label><select id="t-hf" data-k="headFont">${fontOpts(t.headFont)}</select></div>
       <div class="field"><label for="t-bf">Body font</label><select id="t-bf" data-k="bodyFont">${fontOpts(t.bodyFont)}</select></div></div>
       <div class="field"><label for="t-img">Background image (optional)</label><div class="mediaf"><input id="t-img" data-k="bgImage" type="text" inputmode="url" placeholder="https://…  or  media/bg.jpg" value="${esc(t.bgImage.startsWith('data:') ? '' : t.bgImage)}">
@@ -48,9 +49,21 @@ export async function openThemePanel({ store, deck, slide, ctxFor, onChange }) {
     $('#thprev').innerHTML = renderSlide(s, ctx);
     if (T && T.after) T.after(s, $('#thprev'), ctx, false);
   }
+  // Contrast check: text must reach 4.5:1 to be readable for everyone, including students with low vision
+  // and rooms with washed-out projectors. Accent and highlight are deepened on slides automatically if needed.
+  function check() {
+    const el = $('#ccheck'); if (!el) return;
+    const r = contrast(t.ink, t.bg), out = [];
+    if (r < 4.5) out.push(`<b class="err">Text contrast is ${r.toFixed(1)}:1.</b> Aim for at least 4.5:1 so everyone can read it; try a darker text or lighter background (or the reverse).`);
+    else out.push(`Text contrast: ${r.toFixed(1)}:1 ✓`);
+    const fix = [readable(t.accent, t.bg, t.ink, 3) !== t.accent ? 'accent' : '', readable(t.highlight, t.bg, t.ink, 4.5) !== t.highlight ? 'highlight' : ''].filter(Boolean);
+    if (fix.length) out.push(`The ${fix.join(' and ')} colour is too light against this background, so slides use a deeper shade of it.`);
+    el.innerHTML = out.join(' ');
+  }
   function apply(redrawForm) {
     t = normalize(t); deck.theme = t; loadFonts(t); onChange(t);
     drawPreview(); if (redrawForm) { drawForm(); drawLists(); }
+    check();
   }
   function edited() { // editing a preset turns it into your own copy
     const p = PRESETS.find(x => x.id === t.id);
@@ -101,6 +114,6 @@ export async function openThemePanel({ store, deck, slide, ctxFor, onChange }) {
   document.addEventListener('keydown', onKey);
   function close() { document.removeEventListener('keydown', onKey); wrap.remove(); prev && prev.focus && prev.focus(); }
 
-  drawLists(); drawForm(); drawPreview();
+  drawLists(); drawForm(); drawPreview(); check();
   $('[data-a="close"]').focus();
 }

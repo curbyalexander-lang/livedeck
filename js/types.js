@@ -45,16 +45,17 @@ function textStage(s) {
   return `${h1(s.heading, 'heading', true)}${body(s.body, s)}`;
 }
 
-function videoEmbed(url, thumb) {
-  const u = String(url || '').trim();
+function videoEmbed(url, thumb, title, vtt) {
+  const u = String(url || '').trim(), t = esc(String(title || '').trim() || 'Video');
   if (!u) return `<div class="ph">Paste a YouTube, Vimeo, or .mp4 link</div>`;
   if (thumb) return `<div class="ph vidph">▶ Video</div>`;
   let m = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/);
-  if (m) return `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}?rel=0" title="Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+  if (m) return `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}?rel=0&cc_load_policy=1" title="${t}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
   m = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-  if (m) return `<iframe src="https://player.vimeo.com/video/${m[1]}" title="Video" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+  if (m) return `<iframe src="https://player.vimeo.com/video/${m[1]}" title="${t}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
   const s = safeUrl(u);
-  return s ? `<video src="${esc(s)}" controls playsinline></video>` : `<div class="ph">That link doesn't look like a video</div>`;
+  const cc = safeUrl(String(vtt || '').trim());
+  return s ? `<video src="${esc(s)}" controls playsinline aria-label="${t}">${cc ? `<track kind="captions" src="${esc(cc)}" srclang="en" label="Captions" default>` : ''}</video>` : `<div class="ph">That link doesn't look like a video</div>`;
 }
 
 // A still picture of a video for exports: YouTube's thumbnail when there is one, plus the link.
@@ -135,14 +136,16 @@ function groupsStage(s, ctx) {
 // The phone control: pick a group (or wait to be assigned), then see only that group's prompt.
 function groupPhone(el) {
   const st = el._g, { s, ctx } = st, gs = groupList(s), n = gs.length, ok = g => Number.isInteger(g) && g >= 0 && g < n;
+  const hadFocus = el.contains(document.activeElement); // this view redraws when groups update; keep the student's place
   let g = null;
   if (s.mode === 'auto') {
     const x = groupMap(ctx.live)[ctx.uid];
     if (ok(x)) { g = x; if (st.v !== g) { st.v = g; st.submit(g); } } // keep a record of the group with this student's answers
   } else if (ok(st.v)) g = st.v;
   if (s.mode === 'auto' && g == null) el.innerHTML = '<p class="look">Finding your group…</p><p class="hint">Your group and its prompt will appear here in a moment.</p>';
-  else if (g == null || st.changing) el.innerHTML = `<p class="look">Which group are you in?</p>${gs.map((_, i) => `<button class="opt${i === g ? ' sel' : ''}" data-g="${i}">${esc(groupName(s, i))}</button>`).join('')}`;
-  else el.innerHTML = `<div class="gcard"><p class="gname">You’re in <b>${esc(groupName(s, g))}</b></p>${groupPrompt(gs[g])}</div>${s.mode === 'auto' ? '' : '<button class="btn small gchg">Change group</button>'}`;
+  else if (g == null || st.changing) el.innerHTML = `<p class="look">Which group are you in?</p>${gs.map((_, i) => `<button class="opt${i === g ? ' sel' : ''}" data-g="${i}" aria-pressed="${i === g}">${esc(groupName(s, i))}</button>`).join('')}`;
+  else el.innerHTML = `<div class="gcard" tabindex="-1"><p class="gname">You’re in <b>${esc(groupName(s, g))}</b></p>${groupPrompt(gs[g])}</div>${s.mode === 'auto' ? '' : '<button class="btn small gchg">Change group</button>'}`;
+  if (hadFocus) { const f = el.querySelector('.opt.sel, .gcard, .opt'); if (f) f.focus(); }
   el.onclick = e => {
     const b = e.target.closest('[data-g]');
     if (b) { st.v = +b.dataset.g; st.changing = false; st.submit(st.v); groupPhone(el); return; }
@@ -214,10 +217,13 @@ export const TYPES = {
   },
   video: {
     label: 'Video', group: 'Content', blurb: 'YouTube, Vimeo, or an .mp4 file',
-    defaults: { heading: '', url: '' },
-    fields: [F('heading', 'Heading (optional)'), F('url', 'Video link', 'text', 'YouTube, Vimeo, or a direct .mp4 link (a file in your repo works too, e.g. media/clip.mp4)')],
-    stage: (s, ctx) => `${h1(s.heading, 'heading')}<div class="media vid">${ctx.exporting ? videoStill(s.url) : videoEmbed(s.url, ctx.thumb)}</div>`,
-    phone: s => `${s.heading ? `<h2>${esc(s.heading)}</h2>` : ''}<p class="look"><strong>Watch the screen.</strong></p>`
+    defaults: { heading: '', url: '', vtt: '' },
+    fields: [F('heading', 'Heading (optional)', 'text', 'Also used as the video’s name for screen readers.'), F('url', 'Video link', 'text', 'YouTube, Vimeo, or a direct .mp4 link (a file in your repo works too, e.g. media/clip.mp4). YouTube captions are turned on automatically.'),
+      F('vtt', 'Captions file (optional, .mp4 only)', 'text', 'A .vtt captions file for an .mp4 video, e.g. media/clip.vtt')],
+    stage: (s, ctx) => `${h1(s.heading, 'heading')}<div class="media vid">${ctx.exporting ? videoStill(s.url) : videoEmbed(s.url, ctx.thumb, s.heading, s.vtt)}</div>`,
+    // Phones show the player inside the slide picture; this link (shown below it) opens the video full size,
+    // where students can use their own captions, volume, and speed.
+    phone: s => { const u = safeUrl(String(s.url || '').trim()); return u ? `<p><a class="btn" href="${esc(u)}" target="_blank" rel="noopener">Open the video full size${s.heading ? `<span class="vh">: ${esc(s.heading)}</span>` : ''}</a></p><p class="hint">Opens in a new tab, where you can use your own captions, volume, and speed.</p>` : ''; }
   },
 
   poll: {
@@ -233,8 +239,8 @@ export const TYPES = {
       return rows(o.map((label, i) => ({ label, f: 'options', i, pct: c[i] / t * 100, top: mx > 0 && c[i] === mx, right: `${Math.round(c[i] / t * 100)}% <small>(${c[i]})</small>` })));
     },
     mount(s, el, v, submit) {
-      el.innerHTML = list(s.options, 8).map((o, i) => `<button class="opt${v === i ? ' sel' : ''}" data-i="${i}">${esc(o)}</button>`).join('');
-      el.onclick = e => { const b = e.target.closest('.opt'); if (!b) return; el.querySelectorAll('.opt').forEach(x => x.classList.toggle('sel', x === b)); submit(+b.dataset.i); };
+      el.innerHTML = list(s.options, 8).map((o, i) => `<button class="opt${v === i ? ' sel' : ''}" data-i="${i}" aria-pressed="${v === i}">${esc(o)}</button>`).join('');
+      el.onclick = e => { const b = e.target.closest('.opt'); if (!b) return; el.querySelectorAll('.opt').forEach(x => { x.classList.toggle('sel', x === b); x.setAttribute('aria-pressed', String(x === b)); }); submit(+b.dataset.i); };
     }
   },
   slider: {
@@ -251,9 +257,10 @@ export const TYPES = {
     },
     mount(s, el, v, submit) {
       const mid = Math.round((+s.min + +s.max) / 2);
-      el.innerHTML = `<div class="bigval">${v ?? '–'}</div><input type="range" min="${+s.min}" max="${+s.max}" step="1" value="${v ?? mid}" aria-label="Your answer"><div class="ends"><span>${esc(s.lo)}</span><span>${esc(s.hi)}</span></div>`;
+      const vt = x => `${x}${x === +s.min && s.lo ? ', ' + s.lo : x === +s.max && s.hi ? ', ' + s.hi : ''} (from ${+s.min}${s.lo ? ', ' + s.lo : ''}, to ${+s.max}${s.hi ? ', ' + s.hi : ''})`;
+      el.innerHTML = `<div class="bigval" aria-hidden="true">${v ?? '–'}</div><input type="range" min="${+s.min}" max="${+s.max}" step="1" value="${v ?? mid}" aria-label="${esc(s.prompt || 'Your answer')}" aria-valuetext="${esc(vt(v ?? mid))}"><div class="ends" aria-hidden="true"><span>${esc(s.lo)}</span><span>${esc(s.hi)}</span></div>`;
       const r = el.querySelector('input'), bv = el.querySelector('.bigval');
-      r.oninput = () => { bv.textContent = r.value; submit(+r.value); };
+      r.oninput = () => { bv.textContent = r.value; r.setAttribute('aria-valuetext', vt(+r.value)); submit(+r.value); };
     }
   },
   rank: {
@@ -276,13 +283,22 @@ export const TYPES = {
       // Every move is saved right away, so a student's order counts even if they never press the button.
       // The button is only needed to send the starting order unchanged.
       const its = list(s.items, 8); let o = (Array.isArray(v) ? v : [...its.keys()]).slice(); let sent = Array.isArray(v);
+      el.innerHTML = `<p class="hint">1 = your top choice. Use ↑ ↓ to put them in order.</p><div data-rl></div><p class="vh" aria-live="polite" data-ann></p>`;
+      const box = el.querySelector('[data-rl]'), ann = el.querySelector('[data-ann]');
       const draw = () => {
-        el.innerHTML = `<p class="hint">1 = your top choice. Use ↑ ↓ to put them in order.</p><ol class="slist">${o.map((it, p) => `<li><span class="rk">${p + 1}</span><span class="nm">${esc(its[it])}</span><button class="mv" data-p="${p}" data-d="-1" aria-label="Move ${esc(its[it])} up"${p === 0 ? ' disabled' : ''}>↑</button><button class="mv" data-p="${p}" data-d="1" aria-label="Move ${esc(its[it])} down"${p === o.length - 1 ? ' disabled' : ''}>↓</button></li>`).join('')}</ol>${sent ? '<p class="hint">Your ranking is saved. You can keep changing it.</p>' : '<button class="pbtn lock">Submit this order</button>'}`;
+        box.innerHTML = `<ol class="slist">${o.map((it, p) => `<li><span class="rk" aria-hidden="true">${p + 1}</span><span class="nm"><span class="vh">${p + 1}. </span>${esc(its[it])}</span><button class="mv" data-p="${p}" data-d="-1" aria-label="Move ${esc(its[it])} up"${p === 0 ? ' disabled' : ''}>↑</button><button class="mv" data-p="${p}" data-d="1" aria-label="Move ${esc(its[it])} down"${p === o.length - 1 ? ' disabled' : ''}>↓</button></li>`).join('')}</ol>${sent ? '<p class="hint">Your ranking is saved. You can keep changing it.</p>' : '<button class="pbtn lock">Submit this order</button>'}`;
       };
       el.onclick = e => {
         const m = e.target.closest('.mv');
-        if (m) { const p = +m.dataset.p, q = p + +m.dataset.d; [o[p], o[q]] = [o[q], o[p]]; sent = true; submit(o.slice()); draw(); return; }
-        if (e.target.closest('.lock')) { sent = true; submit(o.slice()); draw(); }
+        if (m) {
+          const p = +m.dataset.p, d = +m.dataset.d, q = p + d; [o[p], o[q]] = [o[q], o[p]]; sent = true; submit(o.slice()); draw();
+          // Focus follows the item that moved, so it can keep moving without hunting for it.
+          const b = box.querySelector(`.mv[data-p="${q}"][data-d="${d}"]:not([disabled])`) || box.querySelector(`.mv[data-p="${q}"][data-d="${-d}"]`);
+          if (b) b.focus();
+          ann.textContent = `${its[o[q]]} moved to position ${q + 1} of ${o.length}.`;
+          return;
+        }
+        if (e.target.closest('.lock')) { sent = true; submit(o.slice()); draw(); const b = box.querySelector('.mv:not([disabled])'); if (b) b.focus(); ann.textContent = 'Your ranking is saved.'; }
       };
       draw();
     }
@@ -315,7 +331,7 @@ export const TYPES = {
     stage: (s, ctx) => `${h1(s.title, 'title', true)}<div class="split spinrow"><div class="wheelbox">${wheel(list(s.items, 12))}</div><div>${ctx.exporting && !ctx.live ? '' : '<p class="lbl">The wheel says</p>'}<p class="result" data-res></p><ol class="plist">${list(s.items, 12).map((x, i) => `<li${A('items', i)}>${esc(x)}</li>`).join('')}</ol></div></div>`,
     after: (s, root, ctx, animate) => spinTo(root, s, ctx.live, animate, ctx.mode),
     run(s, prev) { const k = list(s.items, 12).length; let idx = Math.floor(Math.random() * k); if (prev && k > 1 && idx === prev.idx) idx = (idx + 1) % k; return { idx, n: Date.now() }; },
-    mount(s, el) { el.innerHTML = `<div class="pwheel">${wheel(list(s.items, 12))}</div><p class="result" data-res></p>`; }
+    mount(s, el) { el.innerHTML = `<div class="pwheel">${wheel(list(s.items, 12))}</div><p class="result" data-res aria-live="polite"></p>`; }
   },
   groups: {
     label: 'Group prompts', group: 'Interactive', blurb: 'Each group sees only its own question, quote, or picture on their devices; class slides for each follow',
