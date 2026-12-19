@@ -67,6 +67,7 @@ export async function display(root, store, { deckId, code }) {
       <p>Scan this with your phone or iPad's camera. You'll get the presenter view there: a timer, the current and next slides, your notes, big Next and Back buttons, and drawing that shows up on this screen.</p>
       <p class="muted small">${store.mode === 'firebase' ? 'Sign in on that device with the same Google account you use here.' : 'Local mode: the remote only works in another tab of this same browser. Connect Firebase to use a real phone.'}</p>
       <p><a class="btn" href="${esc(remoteUrl)}" target="_blank" rel="noopener">Open presenter view in a new window</a></p>
+      <p class="muted small"><b>Use the remote often?</b> On your phone or iPad, open <a href="${esc(new URL('remote.html', base).href)}" target="_blank" rel="noopener">${esc(new URL('remote.html', base).href.replace(/^https?:\/\//, ''))}</a> in Safari, then tap Share → Add to Home Screen. The Remote app asks for this code (${esc(code)}) or a photo of either QR code.</p>
       <p class="muted small">Two screens on one computer? Open the presenter view in a new window, keep it on your laptop screen, and drag this window to the projector.</p>
       <p class="muted small rurl">${esc(remoteUrl)}</p></div></div></div></div>
   </div>`;

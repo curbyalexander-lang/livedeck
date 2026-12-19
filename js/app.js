@@ -9,10 +9,11 @@ import { getStore } from './store.js?v=2.3';
 import { esc } from './types.js?v=2.3';
 
 const root = document.getElementById('app');
+const REMOTE_APP = window.LD_APP === 'remote'; // set by remote.html, the home-screen remote app
 let store, cleanup = null, token = 0;
 
 function parse() {
-  const h = location.hash.slice(1);
+  const h = location.hash.slice(1) || (REMOTE_APP ? 'remote' : '');
   const m = h.match(/^(edit|present|join|remote|screen)(?:-([\w-]+))?$/);
   return m ? { view: m[1], arg: m[2] || '' } : { view: 'decks', arg: '' };
 }
@@ -35,6 +36,7 @@ async function route() {
 }
 
 function signIn() {
+  if (REMOTE_APP) return remoteSignIn();
   // Students who reach the site's main address (e.g. through a short link) see the join box first.
   root.innerHTML = `<div class="page narrow center"><h1>LiveDeck</h1>
   <h2 class="jhead">Join a presentation</h2>
@@ -50,6 +52,26 @@ function signIn() {
     try { await store.signIn(); route(); }
     catch (e) { document.getElementById('err').textContent = e.code === 'auth/unauthorized-domain' ? 'This web address is not on your Firebase Authorized domains list yet (see README).' : (e.message || 'Sign-in failed.'); }
   };
+}
+
+// The home-screen remote has its own storage, so you sign in once inside it.
+function remoteSignIn() {
+  root.innerHTML = `<main class="page narrow center"><h1>LiveDeck Remote</h1>
+  <p>Sign in with the Google account you present with. You only need to do this once on this device.</p>
+  <button class="btn big primary" id="si">Sign in with Google</button>
+  <p><button class="btn" id="si2" hidden>Try signing in another way</button></p><p class="err" id="err" aria-live="polite"></p>
+  <p class="muted small">Joining as an audience member? <a href="index.html#join">Go to the join page</a>.</p></main>`;
+  const err = t => document.getElementById('err').textContent = t;
+  document.getElementById('si').onclick = async () => {
+    err('');
+    try { await store.signIn(); route(); }
+    catch (e) {
+      if (e.code === 'auth/popup-closed-by-user') return err('Sign-in was closed before it finished. Try again.');
+      if (e.code === 'auth/unauthorized-domain') return err('This web address is not on your Firebase Authorized domains list yet (see README).');
+      err('The sign-in window didn’t work here. Try the other way below.'); if (store.signInRedirect) document.getElementById('si2').hidden = false;
+    }
+  };
+  document.getElementById('si2').onclick = () => store.signInRedirect().catch(e => err(e.message || 'Sign-in failed.'));
 }
 
 (async () => {

@@ -6,15 +6,74 @@ import { createInk } from './ink.js?v=2.3';
 import { prepare, valuesFor, inkSync, fmtTime, answerList, makeAnswerSlide, openAnswerPicker, openQuestions } from './live.js?v=2.3';
 
 const GOALS = [0, 5, 10, 15, 20, 30, 45, 50, 60, 75, 90, 120];
+const LAST = 'livedeck:lastremote';
+const QR_LIB = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+
+// Pull a session code out of whatever a QR code holds: a remote link (…#remote-CODE), a join link
+// (…#join-CODE), a screen link, or just the 5-character code itself.
+export function codeFrom(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/#(?:remote|join|screen)-([A-Za-z0-9]{5})(?![A-Za-z0-9])/) || t.match(/^([A-Za-z0-9]{5})$/);
+  return m ? m[1].toUpperCase() : '';
+}
+let qrLoading = null;
+const loadQr = () => window.jsQR ? Promise.resolve() : (qrLoading = qrLoading || new Promise((res, rej) => {
+  const sc = document.createElement('script'); sc.src = QR_LIB; sc.onload = res; sc.onerror = () => { qrLoading = null; rej(new Error('Could not load the QR reader. Check your connection, or type the code.')); }; document.head.appendChild(sc);
+}));
+// Read a QR code from a photo. Tries a few sizes, since photos of a projector vary a lot.
+async function readQr(file) {
+  await loadQr();
+  let img;
+  try { img = await createImageBitmap(file); }
+  catch (e) { img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not open that photo.')); i.src = URL.createObjectURL(file); }); }
+  const W = img.width, H = img.height, c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+  for (const max of [1600, 1000, 640, 2400]) {
+    const k = Math.min(1, max / Math.max(W, H)); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const hit = window.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'attemptBoth' });
+    if (hit && hit.data) return hit.data;
+  }
+  return '';
+}
+
+// The start screen of the remote (#remote with no code): type the code, photograph a QR code, or resume.
+function startScreen(root, store) {
+  let last = null; try { last = JSON.parse(localStorage.getItem(LAST)); } catch (e) { }
+  if (!last || !last.code || Date.now() - (last.at || 0) > 12 * 3600e3) last = null;
+  root.innerHTML = `<main class="page narrow rstart">
+    <h1>LiveDeck Remote</h1>
+    ${last ? `<p><a class="btn big primary rresume" href="#remote-${esc(last.code)}">Resume “${esc(last.title || 'Presentation')}” <span class="muted">(${esc(last.code)})</span></a></p>` : ''}
+    <form id="rcf" class="wordrow"><input id="rcode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Session code" aria-describedby="rcmsg"><button class="pbtn">Open</button></form>
+    <p class="hint" id="rcmsg" aria-live="polite">Type the 5-character code from the main screen, or take a photo of one of its QR codes.</p>
+    <p><button class="btn big rscan" id="rscan" type="button">Scan QR code</button><input type="file" accept="image/*" capture="environment" id="rshot" hidden></p>
+    <p class="hint">Opens your camera. Take a photo of the join QR code or the presenter remote QR code, then tap Use Photo.</p>
+    <p class="muted small rwho">${store.label ? `Signed in as ${esc(store.label())}` : ''}</p>
+  </main>`;
+  const $ = q => root.querySelector(q), msg = t => $('#rcmsg').textContent = t, open = c => { location.hash = '#remote-' + c; };
+  $('#rcf').onsubmit = e => { e.preventDefault(); const c = codeFrom($('#rcode').value.replace(/[^A-Za-z0-9]/g, '')); if (c) open(c); else { msg('Codes are 5 letters or numbers.'); $('#rcode').focus(); } };
+  $('#rscan').onclick = () => { loadQr().catch(() => { }); $('#rshot').click(); };
+  $('#rshot').onchange = async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+    msg('Reading the QR code…');
+    try {
+      const c = codeFrom(await readQr(f));
+      if (c) { msg(`Found code ${c}. Opening…`); open(c); }
+      else msg('Couldn’t find a LiveDeck QR code in that photo. Try again closer, with the whole code in the picture, or type the code.');
+    } catch (x) { msg(x.message || 'Couldn’t read that photo. Type the code instead.'); }
+  };
+  if (!last) $('#rcode').focus();
+}
 
 export async function mount(root, store, arg) {
   const code = String(arg || '').toUpperCase();
-  const fail = (h, p) => { root.innerHTML = `<div class="page narrow"><h1>${h}</h1><p>${p}</p><p><a class="btn" href="#decks">Your presentations</a></p></div>`; };
+  if (!code) return startScreen(root, store);
+  const fail = (h, p) => { try { const l = JSON.parse(localStorage.getItem(LAST)); if (l && l.code === code) localStorage.removeItem(LAST); } catch (e) { } root.innerHTML = `<div class="page narrow"><h1>${h}</h1><p>${p}</p><p><a class="btn primary" href="#remote">Enter a different code</a> <a class="btn" href="#decks">Your presentations</a></p></div>`; };
   const sess0 = await store.getSession(code).catch(() => null);
   if (!sess0) return fail('No session with that code', 'Start presenting on the main screen first, then scan the remote code it shows.');
   if (!sess0.open) return fail('That session has ended', 'Start a new one from your presentations list.');
   const deck = await store.getDeck(sess0.deckId).catch(() => null);
   if (!deck) return fail('Can’t open this session', 'Sign in with the same account that started the presentation.');
+  try { localStorage.setItem(LAST, JSON.stringify({ code, title: deck.title || '', at: Date.now() })); } catch (e) { }
   const { theme } = await prepare(store, deck);
   const notesById = {}; (deck.slides || []).forEach(s => notesById[s.id] = s.notes || '');
   // The running session's slide list is the source of truth (it's what the screen and phones show).
@@ -114,7 +173,7 @@ export async function mount(root, store, arg) {
     if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Tap again to end'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'End'; }, 3000); return; }
     await push({ open: false }); showEnded();
   };
-  function showEnded() { ended = true; setTimer({ running: false, acc: elapsed() }); root.querySelector('.rcur').insertAdjacentHTML('afterbegin', `<div class="rended"><p>This session has ended. Results are saved; download them from the main screen or with Export.</p><p class="endbtns"><a class="btn primary" href="#edit-${esc(sess0.deckId)}">Edit this presentation</a><a class="btn" href="#decks">Back to presentations</a></p></div>`); buttons(); }
+  function showEnded() { ended = true; setTimer({ running: false, acc: elapsed() }); root.querySelector('.rcur').insertAdjacentHTML('afterbegin', `<div class="rended"><p>This session has ended. Results are saved; download them from the main screen or with Export.</p><p class="endbtns">${window.LD_APP === 'remote' ? '<a class="btn primary" href="#remote">Open another session</a>' : `<a class="btn primary" href="#edit-${esc(sess0.deckId)}">Edit this presentation</a><a class="btn" href="#decks">Back to presentations</a>`}</p></div>`); try { localStorage.removeItem(LAST); } catch (e) { } buttons(); }
 
   // Swipe the current slide to move (when not drawing)
   let sx = null, sy = 0;

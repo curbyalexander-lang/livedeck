@@ -15,6 +15,7 @@ async function firebaseStore() {
   const [{ initializeApp }, A, F, S] = await Promise.all(['app', 'auth', 'firestore', 'storage'].map(m => import(`${B}firebase-${m}.js`)));
   const app = initializeApp(CFG), auth = A.getAuth(app), db = F.getFirestore(app);
   let storage = null; try { if (CFG.storageBucket) storage = S.getStorage(app); } catch (e) { }
+  A.getRedirectResult(auth).catch(() => { }); // finishes a redirect sign-in, if one was started
   let user = null; const subs = new Set();
   const ready = new Promise(res => { let first = true; A.onAuthStateChanged(auth, u => { user = u; if (first) { first = false; res(u); } else subs.forEach(f => f(u)); }); });
   const withId = d => ({ ...d.data(), id: d.id });
@@ -25,6 +26,7 @@ async function firebaseStore() {
     isPresenter: () => !!(user && !user.isAnonymous),
     label: () => user ? (user.email || user.displayName || 'Signed in') : '',
     signIn: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()),
+    signInRedirect: () => A.signInWithRedirect(auth, new A.GoogleAuthProvider()), // fallback when pop-ups don't work
     signOut: () => A.signOut(auth),
     async audienceId() { if (!user) user = (await A.signInAnonymously(auth)).user; return user.uid; },
     async listDecks() { const s = await F.getDocs(F.query(F.collection(db, 'decks'), F.where('owner', '==', user.uid))); return s.docs.map(withId); },
