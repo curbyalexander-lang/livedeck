@@ -15,6 +15,10 @@ export function sampleDeck(w = {}) {
       s('video', { heading: 'Watch together', url: '' }),
       s('spinner', { title: 'Spin for a discussion prompt', items: ['A lesson that flopped', 'A tool you abandoned', 'Your best "aha" moment', 'A student who surprised you', 'Something you would never automate', 'A rule you broke on purpose'] }),
       s('words', { prompt: 'In one word: what should a presentation feel like?' }),
+      s('wildcard', { prompt: 'Wild card: pick a number', notes: 'Votes stay hidden until you reveal. Press C (or Choose card on the remote) to pick a different card.', cards: [
+        { name: '', kind: 'question', text: 'What is a teaching habit you would never give up?', by: '', src: '', alt: '' },
+        { name: '', kind: 'quote', text: 'The best way to predict the future is to invent it.', by: 'Alan Kay', src: '', alt: '' },
+        { name: '', kind: 'question', text: 'What did a student teach you this year?', by: '', src: '', alt: '' }] }),
       ...(w.estimate ? [s('custom', { prompt: 'In what year was the first email sent?', widgetId: w.estimate, config: '{ "answer": 1971, "min": 1950, "max": 2000 }' })] : []),
       ...(w.timer ? [s('custom', { prompt: '', widgetId: w.timer, config: '{ "seconds": 90, "label": "Turn and talk" }' })] : []),
       s('title', { title: 'Thank you', sub: 'What interaction should we try next?' })

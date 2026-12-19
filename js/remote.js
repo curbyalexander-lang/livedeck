@@ -1,9 +1,9 @@
 // Presenter remote (#remote-CODE): run a live session from your phone or iPad.
 // Timer, current slide (with live results and drawing), next slide, notes, and big controls.
 // Everything goes through the session, so the display (and the audience's phones) follow along.
-import { TYPES, renderSlide, esc } from './types.js?v=2.3';
+import { TYPES, renderSlide, esc, cardName } from './types.js?v=2.3';
 import { createInk } from './ink.js?v=2.3';
-import { prepare, valuesFor, inkSync, fmtTime, answerList, makeAnswerSlide, openAnswerPicker, openQuestions } from './live.js?v=2.3';
+import { prepare, valuesFor, inkSync, fmtTime, answerList, makeAnswerSlide, openAnswerPicker, openQuestions, wildArrive, wildDecide, wildCounts, wildVoteFor, wildShowFor, openCardPicker } from './live.js?v=2.3';
 
 const GOALS = [0, 5, 10, 15, 20, 30, 45, 50, 60, 75, 90, 120];
 const LAST = 'livedeck:lastremote';
@@ -81,6 +81,7 @@ export async function mount(root, store, arg) {
   const adoptList = list => { pub = list; slides = list.map(s => ({ ...s, notes: notesById[s.id] || '' })); };
   let cur = Math.min(sess0.current || 0, slides.length - 1), reveal = sess0.reveal || {}, live = sess0.live || {}, join = !!(sess0.ui && sess0.ui.join);
   let reachedR = Math.max(sess0.reached || 0, sess0.current || 0), responses = [], timer = { running: false, start: 0, acc: 0, goal: 0 }, ended = false, drawing = false, wake = null;
+  let wild = {}, gotR = false; // wild card: your own card picks (presenter-only), and whether answers have loaded
 
   root.innerHTML = `<div class="remote" id="remote">
   <header class="rtop"><strong class="rtitle">${esc(deck.title || 'Presentation')}</strong><span class="grow"></span>
@@ -93,7 +94,7 @@ export async function mount(root, store, arg) {
   <section class="rnext"><p class="rlbl">Next</p><div id="rnext"></div></section>
   <section class="rnotes"><p class="rlbl">Notes</p><div id="rnotes" class="rnotext"></div></section>
   <div class="rdock">
-    <div class="rtools"><button class="btn" id="rreveal">Reveal</button><button class="btn" id="ract"></button><button class="btn" id="ruse" hidden>Use answers</button><button class="btn" id="rq">Questions</button><button class="btn" id="rqhide" hidden>Hide question</button><button class="btn" id="rdraw">Draw</button>
+    <div class="rtools"><button class="btn" id="rreveal">Reveal</button><button class="btn" id="ract"></button><button class="btn" id="ruse" hidden>Use answers</button><button class="btn" id="rwild" hidden>Choose card</button><button class="btn" id="rq">Questions</button><button class="btn" id="rqhide" hidden>Hide question</button><button class="btn" id="rdraw">Draw</button>
       <button class="btn" id="rjoin">Join screen</button><button class="btn" id="rall">Slides</button><button class="btn ghost" id="rend">End</button></div>
     <div class="rnav"><button class="btn rback" id="rprevb"><span aria-hidden="true">‹</span> Back</button><button class="btn primary rfwd" id="rnextb">Next <span aria-hidden="true">›</span></button></div>
   </div>
@@ -112,8 +113,11 @@ export async function mount(root, store, arg) {
     $('#rslot').innerHTML = renderSlide(s, ctx(s));
     if (T.after) T.after(s, $('#rslot'), ctx(s), animate);
     ink.setSlide(s.id);
-    const n = slides[cur + 1];
-    $('#rnext').innerHTML = n ? renderSlide(n, ctx(n, { thumb: true, values: [], reveal: false })) : '<div class="rend">End of presentation</div>';
+    const n = slides[cur + 1], nx = n ? ctx(n, { thumb: true, values: [], reveal: false }) : null;
+    // Next is a winning card? Preview the card it would turn over if you moved on now (only you see this).
+    const nv = wildVoteFor(slides, n), nd = nv && gotR && wildDecide(n, nv, responses, wild[nv.id]);
+    if (nd) Object.assign(nx, { live: nd, preview: true });
+    $('#rnext').innerHTML = n ? renderSlide(n, nx) : '<div class="rend">End of presentation</div>';
     if (n && TYPES[n.type]?.after) TYPES[n.type].after(n, $('#rnext'), ctx(n, { thumb: true }), false);
     $('#rnotes').textContent = s.notes || 'No notes for this slide.';
     buttons();
@@ -126,6 +130,9 @@ export async function mount(root, store, arg) {
     $('#rreveal').hidden = !T.interactive; $('#rreveal').textContent = reveal[s.id] ? 'Hide results' : 'Reveal'; $('#rreveal').classList.toggle('on', !!reveal[s.id]);
     $('#ract').hidden = !T.action; $('#ract').textContent = T.action || '';
     $('#ruse').hidden = !['open', 'words'].includes(s.type) || ended;
+    const wv = s.type === 'wildcard' ? s : wildVoteFor(slides, s), wo = wv ? wild[wv.id] : null;
+    $('#rwild').hidden = !wv || ended; $('#rwild').classList.toggle('on', Number.isInteger(wo) && s.type === 'wildcard');
+    $('#rwild').textContent = s.type === 'wildshow' ? 'Change card' : Number.isInteger(wo) ? `Your pick: ${cardName(wv, wo)}` : 'Choose card';
     $('#rqhide').hidden = !qshow;
     $('#rjoin').classList.toggle('on', join); $('#rdraw').classList.toggle('on', drawing);
     $('#rjoined').textContent = `● ${responses.length} joined`;
@@ -135,7 +142,21 @@ export async function mount(root, store, arg) {
     if (ended || i < 0 || i >= slides.length || i === cur) return;
     if (!timer.running && !timer.acc && i > cur) setTimer({ running: true, start: Date.now() }); // timer starts with your first Next
     cur = i; reachedR = Math.max(reachedR, cur); const patch = { current: cur, reached: reachedR }; if (join) { join = false; patch.ui = { join: false }; }
+    if (wildCheck(false)) patch.live = live;
     draw(); push(patch);
+  }
+  // Wild card: when you land on a winning-card slide, settle which card it shows (see wildArrive in live.js).
+  function wildCheck(onlyIfMissing) { if (!gotR) return false; const d = wildArrive(slides, cur, responses, live, wild, onlyIfMissing); if (!d) return false; live = { ...live, [slides[cur].id]: d }; return true; }
+  function chooseCard() {
+    const s = slides[cur], vote = s.type === 'wildcard' ? s : wildVoteFor(slides, s); if (!vote || ended) return;
+    const show = wildShowFor(slides, vote), auto = show && wildDecide(show, vote, responses, null);
+    openCardPicker({ vote, counts: wildCounts(vote, responses), chosen: wild[vote.id], auto: auto ? auto.pick : null, onScreen: s.type === 'wildshow', onPick: i => setWild(vote, i) });
+  }
+  function setWild(vote, i) {
+    wild = { ...wild, [vote.id]: i }; store.setStage(code, { wild: { [vote.id]: i } }).catch(e => console.warn('Could not save your card choice', e));
+    const s = slides[cur];
+    if (s.type === 'wildshow' && s.from === vote.id && wildCheck(false)) push({ live });
+    draw();
   }
   function toggleReveal() { const s = slides[cur]; if (!TYPES[s.type]?.interactive) return; reveal = { ...reveal, [s.id]: !reveal[s.id] }; refresh(); push({ reveal }); }
   function action() { const s = slides[cur], T = TYPES[s.type]; if (!T || !T.run) return; live = { ...live, [s.id]: T.run(s, live[s.id]) }; T.after(s, $('#rslot'), ctx(s), true); push({ live }); }
@@ -159,7 +180,7 @@ export async function mount(root, store, arg) {
 
   // ---- controls ----
   $('#rprevb').onclick = () => go(cur - 1); $('#rnextb').onclick = () => go(cur + 1);
-  $('#rreveal').onclick = toggleReveal; $('#ract').onclick = action;
+  $('#rreveal').onclick = toggleReveal; $('#ract').onclick = action; $('#rwild').onclick = chooseCard;
   $('#rdraw').onclick = () => { ink.toggle(); drawing = ink.active; $('#rhint').textContent = drawing ? 'Drawing shows on the main screen' : 'Swipe the slide to move'; buttons(); };
   $('#rjoin').onclick = () => { join = !join; push({ ui: { join } }); buttons(); };
   $('#rall').onclick = () => {
@@ -190,6 +211,7 @@ export async function mount(root, store, arg) {
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(cur - 1); }
     else if (e.key === 'r' || e.key === 'R') toggleReveal();
     else if (e.key === 's' || e.key === 'S') action();
+    else if (e.key === 'c' || e.key === 'C') chooseCard();
     else if (e.key === 'd' || e.key === 'D') $('#rdraw').click();
   };
   document.addEventListener('keydown', onKey);
@@ -238,9 +260,14 @@ export async function mount(root, store, arg) {
     if (lc && T.run) T.after(sl, $('#rslot'), ctx(sl), true); else if (lc || rc) refresh(); else buttons();
   });
   const unsubQ = store.watchQuestions ? store.watchQuestions(code, l => { questions = l; qcount(); qpanel && qpanel.update(l, qa); }) : null;
-  const unsubR = store.watchResponses(code, list => { responses = list; if (TYPES[slides[cur].type]?.interactive) refresh(); else buttons(); });
+  const unsubR = store.watchResponses(code, list => {
+    responses = list;
+    if (!gotR) { gotR = true; if (!ended && wildCheck(true)) push({ live }); draw(); return; } // first load: also fills in the next-card preview
+    if (TYPES[slides[cur].type]?.interactive) refresh(); else buttons();
+  });
   const unsubT = store.watchStage(code, st => {
     sync.apply(st, ink);
+    const nw = st.wild || {}; if (JSON.stringify(nw) !== JSON.stringify(wild)) { wild = nw; if (!ended) draw(); }
     if (st.timer && JSON.stringify(st.timer) !== JSON.stringify(timer)) { timer = { ...timer, ...st.timer }; $('#tgoal').value = String(timer.goal || 0); tick(); }
   });
   const beat = () => store.setStage(code, { remoteAt: Date.now() }).catch(() => { });

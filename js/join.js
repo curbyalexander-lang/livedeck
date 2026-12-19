@@ -6,7 +6,7 @@ import { TYPES, esc, phonePics, renderSlide, groupList, groupName, groupPrompt }
 import { normalize, loadFonts, FONTS, readable } from './themes.js?v=2.3';
 import { paintStrokes } from './ink.js?v=2.3';
 
-const READABLE = ['title', 'text', 'split', 'groupshow', 'video']; // slides whose text (or, for video, a full-size link) is also shown below the picture on small screens
+const READABLE = ['title', 'text', 'split', 'groupshow', 'wildshow', 'video']; // slides whose text (or, for video, a full-size link) is also shown below the picture on small screens
 
 export async function mount(root, store, arg) {
   const code = String(arg || '').toUpperCase();
@@ -31,7 +31,7 @@ export async function mount(root, store, arg) {
   const drawAsked = () => { const el = $('#asklist'); if (el) el.innerHTML = asked.length ? `<p class="hint">You sent:</p><ul class="asked">${asked.slice(-5).reverse().map(a => `<li>${esc(a.text)}</li>`).join('')}</ul>` : ''; };
   let mine = load(MKEY), notes = load(NKEY);
   let session = null, pub = {}, theme = null, view = -1, follow = true, liveIdx = 0, reached = 0, ended = false;
-  let registered = false, built = false, sendT = 0, noteT = 0, liveN = null, sig = '', visSig = '', inkSig = '', announced = -1;
+  let registered = false, built = false, sendT = 0, noteT = 0, liveN = null, sig = '', visSig = '', inkSig = '', announced = -1, liveJ = '';
   const $ = s => root.querySelector(s);
 
   function send(msg) {
@@ -137,7 +137,7 @@ export async function mount(root, store, arg) {
     const s = session.slides[view], T = TYPES[s && s.type];
     // If focus was inside the content that's about to be replaced, it would fall to the top of the page.
     const a = document.activeElement, lostFocus = !!a && ($('#pc').contains(a) || $('#avis').contains(a));
-    sig = JSON.stringify(s); liveN = null;
+    sig = JSON.stringify(s); liveN = null; liveJ = JSON.stringify((session.live || {})[s && s.id] ?? null);
     chrome(); drawVisual();
     const pc = $('#pc'); saved('');
     if (!T) pc.innerHTML = '';
@@ -152,14 +152,14 @@ export async function mount(root, store, arg) {
         if (T.after && s.type !== 'custom') T.after(s, ctl, pctx, false);
         if (T.interactive && session.reveal && session.reveal[s.id]) saved('Results are up on the screen.');
       }
-    } else pc.innerHTML = READABLE.includes(s.type) ? `<div class="aread">${T.phone(s)}</div>` : (s.pics && s.pics.length ? '' : '');
+    } else pc.innerHTML = READABLE.includes(s.type) ? `<div class="aread">${T.phone(s, { live: (session.live || {})[s.id] })}</div>` : (s.pics && s.pics.length ? '' : '');
     $('#anotelbl').textContent = `My notes for slide ${view + 1}`;
     $('#anote').value = notes[s.id] || ''; $('#anotesaved').textContent = notes[s.id] ? 'Saved on this device' : '';
     // Tell screen reader users the slide changed. If their focus was on the old slide, move it to the
     // new slide's heading (which is read out) instead of letting it drop to the top of the page.
     if (view !== announced) {
       announced = view;
-      const name = s.title || s.heading || s.prompt || s.label || '', what = T && T.mount ? `, ${T.label.toLowerCase()} activity` : '';
+      const name = s.title || s.heading || s.prompt || s.label || (T && T.announce ? T.announce(s, (session.live || {})[s.id]) : '') || '', what = T && T.mount ? `, ${T.label.toLowerCase()} activity` : '';
       const h = lostFocus && ($('#pc h2') || $('#apos'));
       if (h) { h.tabIndex = -1; h.focus(); }
       if (h && h.tagName === 'H2') $('#aann').textContent = '';
@@ -221,6 +221,9 @@ export async function mount(root, store, arg) {
     if (JSON.stringify(slide) !== sig || wasEnded !== ended) { drawView(); return; }
     chrome();
     const T = TYPES[slide.type], live = (s.live || {})[slide.id], n = live == null ? null : (typeof live === 'string' ? live : live.n);
+    if (T && T.livePhone && JSON.stringify(live ?? null) !== liveJ) { // e.g. the wild card was turned over, or the presenter swapped it
+      drawView(); const t = T.announce && T.announce(slide, live); if (t) $('#aann').textContent = `The card is ${t}.`; return;
+    }
     if (T && T.after && n !== liveN && $('#ctl')) { liveN = n; T.after(slide, $('#ctl'), { mode: 'phone', live, value: mine[slide.id], uid }, true); }
     if (T && T.run && !T.interactive) drawVisual(); // e.g. the wheel spun
     if (T && T.interactive && s.reveal && s.reveal[slide.id]) saved('Results are up on the screen.');

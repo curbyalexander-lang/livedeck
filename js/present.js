@@ -4,7 +4,7 @@
 // session that's already running (e.g. started from your iPad).
 import { TYPES, renderSlide, esc, assignGroups, groupMap } from './types.js?v=2.3';
 import { createInk } from './ink.js?v=2.3';
-import { prepare, valuesFor, downloadCsv, qrSvg, inkSync, answerList, makeAnswerSlide, openAnswerPicker, openQuestions, linkify } from './live.js?v=2.3';
+import { prepare, valuesFor, downloadCsv, qrSvg, inkSync, answerList, makeAnswerSlide, openAnswerPicker, openQuestions, linkify, wildArrive, wildDecide, wildCounts, wildVoteFor, wildShowFor, openCardPicker } from './live.js?v=2.3';
 import * as CFG from './config.js?v=2.3';
 
 export const mount = (root, store, deckId) => display(root, store, { deckId });
@@ -42,6 +42,7 @@ export async function display(root, store, { deckId, code }) {
   // What the join screen tells people to type. Set SHORT_JOIN_URL in js/config.js to show a short link instead.
   const shortBase = String(CFG.SHORT_JOIN_URL || (base + '#join')).replace(/^https?:\/\//, '').replace(/\/$/, '');
   let responses = [], showBadge = true, ended = false, remoteAt = 0;
+  let wild = {}, gotR = false; // wild card: your own card picks (presenter-only), and whether answers have loaded
   let questions = [], qpanel = null, qa = !(sess && sess.qa === false), qshow = null;
   const published = {}; let pubT = 0; // results already shared with the audience
 
@@ -55,12 +56,12 @@ export async function display(root, store, { deckId, code }) {
     <div class="qov" id="qov" hidden><div class="qovbox"><p class="qovlbl">Question</p><p class="qovtext" id="qovtext"></p><p class="qovname" id="qovname"></p><button class="btn" id="qovclose">Close</button></div></div>
   </div>
   <div class="bar"><button class="btn" id="prev" aria-label="Previous slide">←</button><span class="num" id="num"></span><button class="btn" id="next" aria-label="Next slide">→</button>
-    <button class="btn" id="reveal">Reveal results</button><button class="btn" id="act"></button><button class="btn" id="use" hidden title="Turn these answers into a spinner or ranking slide">Use answers</button><span class="grow"></span>
+    <button class="btn" id="reveal">Reveal results</button><button class="btn" id="act"></button><button class="btn" id="use" hidden title="Turn these answers into a spinner or ranking slide">Use answers</button><button class="btn" id="wild" hidden title="Choose which card the next slide shows (C)">Choose card</button><span class="grow"></span>
     <span class="joined" id="joined"></span><span class="rchip" id="rchip" hidden>Remote connected</span>
     <button class="btn" id="qbtn" title="Questions and links sent by the audience">Questions</button><button class="btn primary" id="rbtn">Presenter remote</button><button class="btn" id="jbtn">Join info</button><button class="btn" id="nbtn">Notes</button>
     <button class="btn" id="csv">Results CSV</button><button class="btn" id="fs">Full screen</button><button class="btn ghost" id="end">End session</button><a class="btn ghost" id="exit" href="#decks" title="Leave this screen. The session stays open until you end it.">Exit</a></div>
   <div class="notes" id="notes" hidden></div>
-  <p class="help">Keys: ← → move · R reveal · S spin · D draw (P pen, H highlighter, L laser, E eraser, Esc stop) · J join info · N notes · F full screen. Reloading keeps the same session and code.</p>
+  <p class="help">Keys: ← → move · R reveal · S spin · C choose a wild card · D draw (P pen, H highlighter, L laser, E eraser, Esc stop) · J join info · N notes · F full screen. Reloading keeps the same session and code.</p>
   <div class="modal" id="rmodal" hidden><div class="mbox rbox" role="dialog" aria-label="Presenter remote">
     <div class="mhead"><h2>Run the slides from your phone or iPad</h2><button class="btn ghost" id="rclose">Close</button></div>
     <div class="rmgrid"><div class="qr">${qrSvg(remoteUrl)}</div><div>
@@ -112,6 +113,9 @@ export async function display(root, store, { deckId, code }) {
     const shuf = s.type === 'groups' && s.mode === 'auto' && !ended;
     $('#act').hidden = !T.action && !shuf; if (!$('#act').classList.contains('confirm')) $('#act').textContent = shuf ? 'Reshuffle groups' : (T.action || '');
     $('#use').hidden = !['open', 'words'].includes(s.type) || ended;
+    const wv = s.type === 'wildcard' ? s : wildVoteFor(slides, s), wo = wv && Number.isInteger(wild[wv.id]);
+    $('#wild').hidden = !wv || ended; $('#wild').classList.toggle('on', !!wo && s.type === 'wildcard');
+    $('#wild').textContent = s.type === 'wildshow' ? 'Change card' : wo ? 'Card chosen' : 'Choose card';
     $('#notes').textContent = s.notes || 'No notes for this slide.';
     counts();
   }
@@ -123,7 +127,19 @@ export async function display(root, store, { deckId, code }) {
   function overlays() { $('#joinov').hidden = !showJoin; $('#badge').hidden = showJoin || !showBadge; $('#jbtn').classList.toggle('on', showJoin); }
   function setJoin(v) { showJoin = v; overlays(); push({ ui: { join: v } }); }
 
-  function go(i) { if (ended || i < 0 || i >= slides.length || i === cur) return; cur = i; reached = Math.max(reached, cur); draw(); push({ current: cur, reached }); }
+  function go(i) { if (ended || i < 0 || i >= slides.length || i === cur) return; cur = i; reached = Math.max(reached, cur); const lv = wildCheck(false); draw(); push({ current: cur, reached, ...(lv ? { live } : {}) }); }
+  // Wild card: when you land on a winning-card slide, settle which card it shows (see wildArrive in live.js).
+  function wildCheck(onlyIfMissing) { if (!gotR) return false; const d = wildArrive(slides, cur, responses, live, wild, onlyIfMissing); if (!d) return false; live = { ...live, [slides[cur].id]: d }; return true; }
+  function chooseCard() {
+    const s = slides[cur], vote = s.type === 'wildcard' ? s : wildVoteFor(slides, s); if (!vote || ended) return;
+    const show = wildShowFor(slides, vote), auto = show && wildDecide(show, vote, responses, null);
+    openCardPicker({ vote, counts: wildCounts(vote, responses), chosen: wild[vote.id], auto: auto ? auto.pick : null, onScreen: s.type === 'wildshow', projected: true, onPick: i => setWild(vote, i) });
+  }
+  function setWild(vote, i) {
+    wild = { ...wild, [vote.id]: i }; store.setStage(code, { wild: { [vote.id]: i } }).catch(e => console.warn('Could not save your card choice', e));
+    const s = slides[cur];
+    if (s.type === 'wildshow' && s.from === vote.id && wildCheck(false)) { push({ live }); draw(); } else buttons();
+  }
   function toggleReveal() { const s = slides[cur]; if (!TYPES[s.type]?.interactive) return; reveal = { ...reveal, [s.id]: !reveal[s.id] }; refresh(); push({ reveal }); publishSoon(); }
   function action() { const s = slides[cur], T = TYPES[s.type]; if (!T || !T.run) return; live = { ...live, [s.id]: T.run(s, live[s.id]) }; T.after(s, $('#slot'), ctx(s), true); push({ live }); }
   function fullscreen() { const st = $('#stage'); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); else st.requestFullscreen?.().catch(() => { }); }
@@ -157,6 +173,7 @@ export async function display(root, store, { deckId, code }) {
     else if (liveChanged || revChanged) refresh();
   }
 
+  $('#wild').onclick = chooseCard;
   $('#prev').onclick = () => go(cur - 1); $('#next').onclick = () => go(cur + 1);
   $('#reveal').onclick = toggleReveal;
   $('#act').onclick = () => {
@@ -231,6 +248,7 @@ export async function display(root, store, { deckId, code }) {
     else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); go(cur - 1); }
     else if (k === 'r' || k === 'R') toggleReveal();
     else if (k === 's' || k === 'S') action();
+    else if (k === 'c' || k === 'C') chooseCard();
     else if (k === 'f' || k === 'F') fullscreen();
     else if (k === 'j' || k === 'J') setJoin(!showJoin);
     else if (k === 'n' || k === 'N') $('#nbtn').click();
@@ -239,6 +257,7 @@ export async function display(root, store, { deckId, code }) {
 
   const unsubR = store.watchResponses(code, list => {
     responses = list.sort((a, b) => (a.uid < b.uid ? -1 : 1));
+    if (!gotR) { gotR = true; if (!ended && wildCheck(true)) { push({ live }); draw(); } } // e.g. reloaded on a winning-card slide
     publishSoon(); groupSync();
     if (!ended && TYPES[slides[cur].type]?.interactive) refresh(); else counts();
   });
@@ -258,7 +277,10 @@ export async function display(root, store, { deckId, code }) {
   const unsubS = store.watchSession(code, apply);
   const unsubQ = store.watchQuestions ? store.watchQuestions(code, l => { questions = l; qcount(); qpanel && qpanel.update(l, qa); }) : null;
   const chip = () => { $('#rchip').hidden = !(Date.now() - remoteAt < 45000); };
-  const unsubT = store.watchStage(code, st => { sync.apply(st, ink); remoteAt = st.remoteAt || 0; chip(); });
+  const unsubT = store.watchStage(code, st => {
+    sync.apply(st, ink); remoteAt = st.remoteAt || 0; chip();
+    const nw = st.wild || {}; if (JSON.stringify(nw) !== JSON.stringify(wild)) { wild = nw; if (!ended) buttons(); }
+  });
   const chipT = setInterval(chip, 10000);
   overlays(); draw();
 

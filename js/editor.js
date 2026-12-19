@@ -1,5 +1,5 @@
 // Authoring tool: slide rail (left), live preview (center), properties (right). Autosaves.
-import { TYPES, renderSlide, newSlide, esc, sampleValues, SHAPES, isLine, shapeHtml, GROUP_KINDS, groupList } from './types.js?v=2.3';
+import { TYPES, renderSlide, newSlide, esc, sampleValues, SHAPES, isLine, shapeHtml, GROUP_KINDS, groupList, copyCards } from './types.js?v=2.3';
 import { normalize, loadFonts, DEFAULT_THEME } from './themes.js?v=2.3';
 import { openThemePanel } from './themepanel.js?v=2.3';
 import { openWidgetLib } from './widgetlib.js?v=2.3';
@@ -45,7 +45,7 @@ export async function mount(root, store, id) {
   $('#dtitle').oninput = e => { deck.title = e.target.value; queue(); };
 
   function queue() {
-    const g = syncGroups(); if (g === 2) drawAll(); else if (g === 1) drawThumbs();
+    const g = Math.max(syncGroups(), syncWild()); if (g === 2) drawAll(); else if (g === 1) drawThumbs();
     status('Unsaved changes'); clearTimeout(timer); timer = setTimeout(save, 700);
   }
   // Group prompts: keep one class-discussion slide per group right after each group slide, carrying a
@@ -67,6 +67,20 @@ export async function mount(root, store, id) {
         const src = gs[k.g] || {}, copy = { label: String(src.name || '').trim() || `Group ${k.g + 1}`, kind: src.kind || 'question', text: src.text || '', by: src.by || '', src: src.src || '', alt: src.alt || '' };
         for (const [key, val] of Object.entries(copy)) if (k[key] !== val) { k[key] = val; out = Math.max(out, 1); }
       }
+    }
+    if (out === 2) { const i = S.indexOf(cur); sel = i >= 0 ? i : Math.max(0, Math.min(sel, S.length - 1)); }
+    return out;
+  }
+  // Wild card: every vote slide has exactly one winning-card slide (right after it when it's made),
+  // carrying a copy of the cards. Same return values as syncGroups.
+  function syncWild() {
+    const S = deck.slides, cur = S[sel]; let out = 0;
+    for (const v of S.filter(x => x.type === 'wildcard')) {
+      const kids = S.filter(x => x.type === 'wildshow' && x.from === v.id);
+      if (!kids.length) { S.splice(S.indexOf(v) + 1, 0, { ...newSlide('wildshow'), from: v.id }); out = 2; }
+      for (const k of kids.slice(1)) { S.splice(S.indexOf(k), 1); out = 2; }
+      const k = S.find(x => x.type === 'wildshow' && x.from === v.id), c = copyCards(v);
+      if (JSON.stringify(k.cards) !== JSON.stringify(c)) { k.cards = c; out = Math.max(out, 1); }
     }
     if (out === 2) { const i = S.indexOf(cur); sel = i >= 0 ? i : Math.max(0, Math.min(sel, S.length - 1)); }
     return out;
@@ -144,24 +158,29 @@ export async function mount(root, store, id) {
       input = `<div class="hotf"><button class="btn small${hotPicking ? ' on' : ''}" data-act="hotpick">${hotPicking ? 'Click the spot on the slide…' : on ? 'Move it: click on the slide' : 'Set it: click on the slide'}</button>
         <select data-k="tr" aria-label="Size of the correct area">${[['0', 'No correct area'], ['0.05', 'Small circle'], ['0.09', 'Medium circle'], ['0.15', 'Large circle']].map(([ov, ol]) => `<option value="${ov}"${String(Number(sl.tr) || 0) === ov ? ' selected' : ''}>${ol}</option>`).join('')}</select></div>`;
     }
-    else if (f.type === 'groups') {
-      const gs = Array.isArray(v) ? v : [];
+    else if (f.type === 'groups') { // group prompts, and wild card cards (f.opts.noun says which)
+      const gs = Array.isArray(v) ? v : [], noun = (f.opts && f.opts.noun) || 'group', Noun = noun[0].toUpperCase() + noun.slice(1);
       input = `<div class="grpf">${gs.map((g, i) => `<div class="grp1" data-gi="${i}">
-        <div class="grhead"><b>${i + 1}</b><input data-gk="name" value="${esc(g.name || '')}" placeholder="Group ${i + 1}" aria-label="Name for group ${i + 1} (optional)" title="Name (optional), e.g. Table A"><button class="btn small ghost" data-gdel="${i}" aria-label="Remove group ${i + 1}"${gs.length <= 2 ? ' disabled' : ''}>✕</button></div>
-        <select data-gk="kind" aria-label="What group ${i + 1} gets">${GROUP_KINDS.map(([kv, kl]) => `<option value="${kv}"${(g.kind || 'question') === kv ? ' selected' : ''}>${kl}</option>`).join('')}</select>
-        ${g.kind === 'picture' ? `<div class="mediaf"><input data-gk="src" type="text" inputmode="url" placeholder="https://…  or  media/photo.jpg" value="${esc(String(g.src || '').startsWith('data:') ? '' : g.src || '')}" aria-label="Picture link for group ${i + 1}">${store.canUpload ? `<label class="btn small">Upload<input type="file" accept="image/*" data-gup="${i}" hidden></label>` : ''}</div>
+        <div class="grhead"><b>${i + 1}</b><input data-gk="name" value="${esc(g.name || '')}" placeholder="${Noun} ${i + 1}" aria-label="Name for ${noun} ${i + 1} (optional)" title="${noun === 'card' ? 'Name (optional), e.g. Wild, Deep end, Lightning round' : 'Name (optional), e.g. Table A'}"><button class="btn small ghost" data-gdel="${i}" aria-label="Remove ${noun} ${i + 1}"${gs.length <= 2 ? ' disabled' : ''}>✕</button></div>
+        <select data-gk="kind" aria-label="What ${noun} ${i + 1} ${noun === 'card' ? 'shows' : 'gets'}">${GROUP_KINDS.map(([kv, kl]) => `<option value="${kv}"${(g.kind || 'question') === kv ? ' selected' : ''}>${kl}</option>`).join('')}</select>
+        ${g.kind === 'picture' ? `<div class="mediaf"><input data-gk="src" type="text" inputmode="url" placeholder="https://…  or  media/photo.jpg" value="${esc(String(g.src || '').startsWith('data:') ? '' : g.src || '')}" aria-label="Picture link for ${noun} ${i + 1}">${store.canUpload ? `<label class="btn small">Upload<input type="file" accept="image/*" data-gup="${i}" hidden></label>` : ''}</div>
           ${String(g.src || '').startsWith('data:') ? '<small>Uploaded image stored in this browser.</small>' : ''}
-          <input data-gk="alt" value="${esc(g.alt || '')}" placeholder="Alt text (describe the picture)" aria-label="Alt text for group ${i + 1}">
-          <input data-gk="by" value="${esc(g.by || '')}" placeholder="Caption (optional)" aria-label="Caption for group ${i + 1}">`
-        : `<textarea data-gk="text" rows="3" placeholder="${g.kind === 'quote' ? 'The quote' : 'The question or task for this group'}" aria-label="${g.kind === 'quote' ? 'Quote' : 'Question'} for group ${i + 1}">${esc(g.text || '')}</textarea>
-          ${g.kind === 'quote' ? `<input data-gk="by" value="${esc(g.by || '')}" placeholder="Who said it (optional)" aria-label="Who said the quote for group ${i + 1}">` : ''}`}
+          <input data-gk="alt" value="${esc(g.alt || '')}" placeholder="Alt text (describe the picture)" aria-label="Alt text for ${noun} ${i + 1}">
+          <input data-gk="by" value="${esc(g.by || '')}" placeholder="Caption (optional)" aria-label="Caption for ${noun} ${i + 1}">`
+        : `<textarea data-gk="text" rows="3" placeholder="${g.kind === 'quote' ? 'The quote' : `The question or task for this ${noun}`}" aria-label="${g.kind === 'quote' ? 'Quote' : 'Question'} for ${noun} ${i + 1}">${esc(g.text || '')}</textarea>
+          ${g.kind === 'quote' ? `<input data-gk="by" value="${esc(g.by || '')}" placeholder="Who said it (optional)" aria-label="Who said the quote for ${noun} ${i + 1}">` : ''}`}
         <small class="uperr" data-guperr="${i}"></small></div>`).join('')}
-        <button class="btn small" data-gadd="1"${gs.length >= 8 ? ' disabled' : ''}>+ Add a group</button></div>`;
+        <button class="btn small" data-gadd="1"${gs.length >= 8 ? ' disabled' : ''}>+ Add a ${noun}</button></div>`;
     }
     else if (f.type === 'groupsrc') {
       const si = deck.slides.findIndex(x => x.id === v && x.type === 'groups'), sl = deck.slides[sel];
       input = si >= 0 ? `<p class="muted small">Shows ${esc(sl.label || 'this group')}’s prompt from slide ${si + 1}. Edit the prompt there and this slide updates on its own.</p><button class="btn small" data-act="gotosrc">Go to slide ${si + 1}</button>`
         : '<p class="muted small">The group prompts slide this came from was deleted, so this slide no longer updates.</p>';
+    }
+    else if (f.type === 'wildsrc') {
+      const si = deck.slides.findIndex(x => x.id === v && x.type === 'wildcard');
+      input = si >= 0 ? `<p class="muted small">Shows the card the room votes for on slide ${si + 1} (or the one you choose while presenting). Edit the cards there and this slide updates on its own.</p><button class="btn small" data-act="gotosrc">Go to slide ${si + 1}</button>`
+        : '<p class="muted small">The wild card vote this came from was deleted.</p>';
     }
     else if (f.type === 'widget') {
       const ws = Object.values(widgets).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
@@ -277,10 +296,11 @@ export async function mount(root, store, id) {
     const im = new Image(); im.onload = () => { s.ar = +(im.naturalWidth / im.naturalHeight).toFixed(4); if (deck.slides[sel] === s) drawPreview(); updateThumb(); queue(); }; im.src = s.src;
   }
   const props = $('#props');
+  const gkey = sl => ((TYPES[sl.type].fields || []).find(f => f.type === 'groups') || {}).k || 'groups'; // 'groups' or 'cards'
   props.oninput = e => {
     const gk = e.target.dataset.gk;
     if (gk) {
-      const sl = deck.slides[sel], g = (sl.groups || [])[+e.target.closest('[data-gi]').dataset.gi]; if (!g) return;
+      const sl = deck.slides[sel], g = (sl[gkey(sl)] || [])[+e.target.closest('[data-gi]').dataset.gi]; if (!g) return;
       g[gk] = e.target.value; drawPreview(); updateThumb(); queue(); if (gk === 'kind') drawProps();
       return;
     }
@@ -320,7 +340,7 @@ export async function mount(root, store, id) {
     }
     if (e.target.dataset.gup != null && e.target.files[0]) {
       const gi = +e.target.dataset.gup, msg = props.querySelector(`[data-guperr="${gi}"]`); msg.textContent = 'Uploading…';
-      try { const url = await store.upload(e.target.files[0]), g = (deck.slides[sel].groups || [])[gi]; if (g) g.src = url; drawProps(); drawPreview(); updateThumb(); queue(); }
+      try { const url = await store.upload(e.target.files[0]), sl = deck.slides[sel], g = (sl[gkey(sl)] || [])[gi]; if (g) g.src = url; drawProps(); drawPreview(); updateThumb(); queue(); }
       catch (x) { msg.textContent = x.message || 'Upload failed.'; }
       return;
     }
@@ -344,8 +364,8 @@ export async function mount(root, store, id) {
     }
     const ga = e.target.closest('[data-gadd],[data-gdel]');
     if (ga && !ga.disabled) {
-      const sl = deck.slides[sel]; sl.groups = Array.isArray(sl.groups) ? sl.groups : [];
-      if (ga.dataset.gadd) sl.groups.push({ name: '', kind: 'question', text: '', by: '', src: '', alt: '' }); else sl.groups.splice(+ga.dataset.gdel, 1);
+      const sl = deck.slides[sel], gk = gkey(sl); sl[gk] = Array.isArray(sl[gk]) ? sl[gk] : [];
+      if (ga.dataset.gadd) sl[gk].push({ name: '', kind: 'question', text: '', by: '', src: '', alt: '' }); else sl[gk].splice(+ga.dataset.gdel, 1);
       queue(); drawAll();
       if (ga.dataset.gadd) { const t = props.querySelectorAll('.grp1 textarea'); t.length && t[t.length - 1].focus(); }
       return;
@@ -362,12 +382,20 @@ export async function mount(root, store, id) {
     if (a === 'hsizeall') { const v = S[sel].hsize || 'm'; S.forEach(x => { if (v === 'm') delete x.hsize; else x.hsize = v; }); drawThumbs(); drawPreview(); queue(); props.querySelector('#hsizemsg').textContent = `All ${S.length} slides now use this heading size.`; return; }
     if (a === 'up' && sel > 0) { [S[sel - 1], S[sel]] = [S[sel], S[sel - 1]]; sel--; }
     else if (a === 'down' && sel < S.length - 1) { [S[sel + 1], S[sel]] = [S[sel], S[sel + 1]]; sel++; }
-    else if (a === 'dup') { const copy = JSON.parse(JSON.stringify(S[sel])); copy.id = newSlide(copy.type).id; if (copy.type === 'groups') copy.made = 0; S.splice(sel + 1, 0, copy); sel++; }
+    else if (a === 'dup') {
+      const copy = JSON.parse(JSON.stringify(S[sel])); copy.id = newSlide(copy.type).id; if (copy.type === 'groups') copy.made = 0;
+      const pair = copy.type === 'wildcard' ? S.findIndex(x => x.type === 'wildshow' && x.from === S[sel].id) : -1, at = pair > sel ? pair : sel;
+      if (copy.type === 'wildshow') return; // its vote slide is what to copy; the pair is made from that
+      S.splice(at + 1, 0, copy); sel = at + 1;
+    }
     else if (a === 'del') {
       if (S.length < 2) return;
       const gone = S[sel], kids = gone.type === 'groups' ? S.filter(x => x.type === 'groupshow' && x.from === gone.id).length : 0;
-      if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = kids ? `Confirm: also deletes its ${kids} class slide${kids === 1 ? '' : 's'}` : 'Confirm delete'; return; }
+      // A wild card vote and its winning-card slide only work together, so deleting either deletes both.
+      const mate = gone.type === 'wildcard' ? S.find(x => x.type === 'wildshow' && x.from === gone.id) : gone.type === 'wildshow' ? S.find(x => x.type === 'wildcard' && x.id === gone.from) : null;
+      if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = kids ? `Confirm: also deletes its ${kids} class slide${kids === 1 ? '' : 's'}` : mate ? `Confirm: also deletes its ${gone.type === 'wildcard' ? 'winning-card' : 'vote'} slide` : 'Confirm delete'; return; }
       S.splice(sel, 1);
+      if (mate) { const j = S.indexOf(mate); S.splice(j, 1); if (j < sel) sel--; }
       if (kids) for (let i = S.length - 1; i >= 0; i--) if (S[i].type === 'groupshow' && S[i].from === gone.id) { S.splice(i, 1); if (i < sel) sel--; }
       if (!S.length) S.push(newSlide('title'));
       sel = Math.max(0, Math.min(sel, S.length - 1));
@@ -457,7 +485,7 @@ export async function mount(root, store, id) {
   $('#falign').onchange = e => setStyle('align', e.target.value);
   function select(i) { sel = i; hotPicking = false; root.querySelectorAll('.thumbs li').forEach(l => l.classList.toggle('on', +l.dataset.i === sel)); drawPreview(); drawProps(); }
   function drawAll() { drawThumbs(); drawPreview(); drawProps(); }
-  if (syncGroups()) { status('Unsaved changes'); timer = setTimeout(save, 700); }
+  { const a = syncGroups(), b = syncWild(); if (a || b) { status('Unsaved changes'); timer = setTimeout(save, 700); } }
   drawAll();
 
   return () => { document.removeEventListener('keydown', onKey); if (timer) save(); };

@@ -175,6 +175,42 @@ export function assignGroups(s, responses, live, slides, shuffle) {
   return sameMap(a, old) ? null : a;
 }
 
+// ---------- wild card: the room votes for a numbered card; the next slide turns over the winner ----------
+// A "wildcard" slide holds s.cards = [{ name, kind: 'question'|'quote'|'picture', text, by, src, alt }]
+// (the same shape as group prompts). Its partner "wildshow" slide comes right after it, carries a copy of
+// the cards, and shows the one in the session's live state:
+//   live[showId] = { pick, how: 'vote'|'tie'|'none'|'presenter', votes, total, basis, n }
+// The presenter's own choice lives in the presenter-only stage doc (stage.wild[voteId] = card index).
+export const cardList = s => (Array.isArray(s && s.cards) ? s.cards : []).slice(0, 8);
+export const cardName = (s, i) => { const x = cardList(s)[i]; return (x && String(x.name || '').trim()) || `Card ${i + 1}`; };
+export const copyCards = s => cardList(s).map(c => ({ name: c.name || '', kind: c.kind || 'question', text: c.text || '', by: c.by || '', src: c.src || '', alt: c.alt || '' }));
+export const wildPick = (s, live) => live && typeof live === 'object' && Number.isInteger(live.pick) && live.pick >= 0 && live.pick < cardList(s).length ? live : null;
+const votesW = n => n === 1 ? 'vote' : 'votes';
+// Face-down cards, numbered. With counts, each card also shows its votes (after you reveal results).
+function cardRow(s, counts) {
+  const cs = cardList(s), t = counts ? Math.max(1, counts.reduce((a, b) => a + b, 0)) : 1, mx = counts ? Math.max(0, ...counts) : 0;
+  return `<div class="wcards n${cs.length}">${cs.map((c, i) => {
+    const nm = String(c.name || '').trim(), k = counts ? counts[i] || 0 : 0;
+    return `<div class="wcard${counts && mx > 0 && k === mx ? ' lead' : ''}"><span class="wnum">${i + 1}</span>${nm ? `<span class="wnm">${esc(nm)}</span>` : ''}${counts ? `<span class="wbar" aria-hidden="true"><span style="width:${(k / t * 100).toFixed(1)}%"></span></span><span class="wct">${k} <small>${votesW(k)}</small></span>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+function wildStage(s, ctx) {
+  const cs = cardList(s), w = wildPick(s, ctx.live);
+  if (w) {
+    const i = w.pick, flip = (ctx.mode === 'present' || ctx.mode === 'audience') && !ctx.thumb && !ctx.preview;
+    const foot = ctx.preview ? (w.how === 'presenter' ? 'Your pick · shows when you move on' : 'Shows if you move on now')
+      : w.how === 'presenter' ? (ctx.remote ? 'You chose this card' : '')
+      : w.how === 'tie' ? `A tie at ${w.votes} ${votesW(w.votes)}, broken at random`
+      : w.how === 'none' ? 'No votes, so this card was drawn at random'
+      : `The room picked card ${i + 1}: ${w.votes} of ${w.total} ${votesW(w.total)}`;
+    return `${h1(s.heading || cardName(s, i), 'heading')}<div class="gshow wface${flip ? ' wflip' : ''}">${groupPrompt(cs[i])}</div><p class="foot">${esc(foot)}</p>`;
+  }
+  if ((ctx.mode === 'present' && !ctx.thumb) || ctx.mode === 'audience') return `${h1(s.heading || 'Wild card', 'heading')}<div class="gshow wface"><p class="wl">Turning over the card…</p></div><p class="foot"></p>`;
+  // Editing, slide thumbnails, and exports without a session: every card, so you can check them.
+  return `${s.heading ? h1(s.heading, 'heading') : ''}<div class="ggrid n${cs.length}">${cs.map((gp, i) => `<div class="gcell"><p class="glbl">${esc(cardName(s, i))}</p>${groupPrompt(gp)}</div>`).join('')}</div>
+    ${ctx.mode === 'edit' ? '<p class="foot">Only you see every card. While presenting, this slide shows the card with the most votes, or the one you choose.</p>' : ''}`;
+}
+
 // ---------- the registry ----------
 export const TYPES = {
   title: {
@@ -359,6 +395,33 @@ export const TYPES = {
     fields: [F('heading', 'Heading', 'text', 'Leave blank to use the group’s name.'), F('from', 'Prompt', 'groupsrc')],
     stage: s => `${h1(s.heading || s.label, 'heading')}<div class="gshow">${groupPrompt(s)}</div>`,
     phone: s => `<h2>${esc(s.heading || s.label)}</h2>${s.kind === 'picture' ? (s.by ? `<p class="look">${esc(s.by)}</p>` : '') : `<div class="pbody">${groupPrompt(s)}</div>`}`
+  },
+  wildcard: {
+    label: 'Wild card', group: 'Interactive', blurb: 'Everyone votes for a numbered card; the next slide turns over the winning question, quote, or picture', interactive: true,
+    defaults: { prompt: 'Pick a card', cards: [1, 2, 3].map(i => ({ name: '', kind: 'question', text: `Question ${i}`, by: '', src: '', alt: '' })) },
+    fields: [F('prompt', 'Heading'),
+      F('cards', 'Cards', 'groups', '2 to 8 cards. The audience votes on numbers (or the names you give them) without seeing what’s on them. The next slide shows the card with the most votes; while presenting you can choose a different one.', { noun: 'card' })],
+    pending: s => cardRow(s), still: s => cardRow(s), edit: s => cardRow(s),
+    valid: (s, v) => Number.isInteger(v) && v >= 0 && v < cardList(s).length,
+    sim: (s, rnd) => Math.min(Math.floor(rnd() ** 1.3 * cardList(s).length), cardList(s).length - 1),
+    describe: (s, v) => cardName(s, v),
+    viz(s, v) { const c = cardList(s).map(() => 0); v.forEach(x => c[x]++); return cardRow(s, c); },
+    mount(s, el, v, submit) {
+      el.innerHTML = `${cardList(s).map((c, i) => { const nm = String(c.name || '').trim(); return `<button class="opt wopt${v === i ? ' sel' : ''}" data-i="${i}" aria-pressed="${v === i}"><b>${nm ? `${i + 1} · ${esc(nm)}` : `Card ${i + 1}`}</b></button>`; }).join('')}<p class="hint">You can change your vote until the presenter moves on.</p>`;
+      el.onclick = e => { const b = e.target.closest('.opt'); if (!b) return; el.querySelectorAll('.opt').forEach(x => { x.classList.toggle('sel', x === b); x.setAttribute('aria-pressed', String(x === b)); }); submit(+b.dataset.i); };
+    }
+  },
+  wildshow: {
+    label: 'Wild card (winning card)', group: 'Interactive', hidden: true, livePhone: true, blurb: 'Turns over the card the room voted for',
+    defaults: { heading: '', from: '', cards: [] },
+    fields: [F('heading', 'Heading', 'text', 'Leave blank to use the card’s number or name.'), F('from', 'Cards', 'wildsrc')],
+    stage: (s, ctx) => wildStage(s, ctx),
+    phone(s, ctx = {}) {
+      const w = wildPick(s, ctx.live); if (!w) return `<h2>${esc(s.heading || 'Wild card')}</h2><p class="look">The winning card will show here in a moment.</p>`;
+      const gp = cardList(s)[w.pick];
+      return `<h2>${esc(s.heading || cardName(s, w.pick))}</h2>${gp.kind === 'picture' ? (gp.by ? `<p class="look">${esc(gp.by)}</p>` : '') : `<div class="pbody">${groupPrompt(gp)}</div>`}`;
+    },
+    announce: (s, live) => { const w = wildPick(s, live); return w ? cardName(s, w.pick) : ''; }
   }
 };
 

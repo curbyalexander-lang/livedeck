@@ -1,12 +1,12 @@
 // Helpers shared by the display (big screen) and the presenter remote.
-import { TYPES, describe } from './types.js?v=2.3';
+import { TYPES, describe, cardList, cardName, copyCards } from './types.js?v=2.3';
 import { normalize, loadFonts } from './themes.js?v=2.3';
 
 // Slides as they run live: custom widget slides carry their code; phones get a copy without notes.
 export async function prepare(store, deck) {
   const theme = normalize(deck.theme); loadFonts(theme);
   let lib = {}; try { (await store.listItems('widgets')).forEach(w => lib[w.id] = w); } catch (e) { }
-  const slides = (deck.slides || []).map(s => s.type === 'custom' && lib[s.widgetId] ? { ...s, widgetCode: lib[s.widgetId].code, widgetName: lib[s.widgetId].name } : s);
+  const slides = withWildShows((deck.slides || []).map(s => s.type === 'custom' && lib[s.widgetId] ? { ...s, widgetCode: lib[s.widgetId].code, widgetName: lib[s.widgetId].name } : s));
   return { theme, slides, pub: slides.map(({ notes, ...s }) => s) };
 }
 
@@ -144,4 +144,66 @@ export function openQuestions({ list, allowed, onShow, onDone, onDelete, onAllow
   function close() { if (closed) return; closed = true; document.removeEventListener('keydown', onKey); wrap.remove(); onClose && onClose(); prev && prev.focus && prev.focus(); }
   document.body.appendChild(wrap); render(); wrap.querySelector('[data-a="close"]').focus();
   return { update(l, al) { items = l; if (al !== undefined) allow = al; if (!closed && !wrap.querySelector('.confirm')) render(); }, close };
+}
+
+// ---- wild card: which card the winning-card slide turns over ----
+// Every wild card vote needs its winning-card slide. The editor adds one, but a deck imported from JSON
+// might not have it, so one is added here too; each carries a fresh copy of its vote slide's cards.
+export function withWildShows(slides) {
+  const out = slides.map(s => { if (s.type !== 'wildshow') return s; const v = slides.find(x => x.id === s.from && x.type === 'wildcard'); return v ? { ...s, cards: copyCards(v) } : s; });
+  for (const v of slides.filter(x => x.type === 'wildcard'))
+    if (!out.some(x => x.type === 'wildshow' && x.from === v.id)) out.splice(out.indexOf(v) + 1, 0, { id: v.id + '-card', type: 'wildshow', heading: '', from: v.id, cards: copyCards(v), notes: '' });
+  return out;
+}
+export const wildVoteFor = (slides, show) => show && show.type === 'wildshow' ? slides.find(x => x.id === show.from && x.type === 'wildcard') || null : null;
+export const wildShowFor = (slides, vote) => vote ? slides.find(x => x.type === 'wildshow' && x.from === vote.id) || null : null;
+export function wildCounts(vote, responses) { const c = cardList(vote).map(() => 0); valuesFor(responses, vote).forEach(v => c[v]++); return c; }
+// The most votes wins; your own pick (from the stage doc) wins over the vote. Ties are broken at random,
+// but the same way on every device (seeded by the slide and the vote counts), so the screen and the
+// remote always agree. `basis` records what the decision was made from.
+export function wildDecide(show, vote, responses, override) {
+  const c = wildCounts(vote, responses), n = c.length; if (!n) return null;
+  const total = c.reduce((a, b) => a + b, 0), o = Number.isInteger(override) && override >= 0 && override < n ? override : null;
+  const basis = c.join('.') + '|' + (o ?? '');
+  if (o != null) return { pick: o, how: 'presenter', votes: c[o], total, basis };
+  const mx = Math.max(...c), top = c.map((x, i) => x === mx ? i : -1).filter(i => i >= 0);
+  let h = 2166136261; for (const ch of show.id + basis) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return { pick: top[(h >>> 0) % top.length], how: !total ? 'none' : top.length > 1 ? 'tie' : 'vote', votes: mx, total, basis };
+}
+// Call when the presenter lands on slide i. If it is a winning-card slide, returns the live value to
+// publish (the card to show), or null when nothing needs to change. The card is settled on arrival, so
+// a late vote doesn't swap it while it's on screen. Coming back later re-decides only if the votes (or
+// your pick) changed in the meantime. onlyIfMissing: decide only if no card has been chosen yet.
+export function wildArrive(slides, i, responses, live, wild, onlyIfMissing) {
+  const show = slides[i], vote = wildVoteFor(slides, show); if (!vote) return null;
+  const was = live[show.id];
+  if (onlyIfMissing && was) return null;
+  const d = wildDecide(show, vote, responses, (wild || {})[vote.id]); if (!d) return null;
+  if (was && was.basis === d.basis && Number.isInteger(was.pick)) return null;
+  return { ...d, n: Date.now() };
+}
+// A dialog for choosing the card yourself. onPick(index) picks a card; onPick(null) goes back to the vote.
+export function openCardPicker({ vote, counts, chosen, auto, onScreen, projected, onPick }) {
+  const prev = document.activeElement, wrap = document.createElement('div'); wrap.className = 'modal upick';
+  const cs = cardList(vote), ok = Number.isInteger(chosen) && chosen >= 0 && chosen < cs.length, vw = k => `${k} ${k === 1 ? 'vote' : 'votes'}`;
+  const plain = t => String(t || '').replace(/[*_=#>`\[\]()]/g, '').replace(/\s+/g, ' ').trim();
+  const peek = c => c.kind === 'picture' ? (c.alt || c.by || 'Picture') : plain(c.text).slice(0, 140) + (plain(c.text).length > 140 ? '…' : '');
+  const KIND = { question: 'Question', quote: 'Quote', picture: 'Picture' };
+  wrap.innerHTML = `<div class="mbox ubox" role="dialog" aria-modal="true" aria-labelledby="wpt">
+    <div class="mhead"><h2 id="wpt">${onScreen ? 'Show a different card' : 'Choose the card'}</h2><button class="btn ghost" data-a="close">Close</button></div>
+    <p class="muted small">${onScreen ? 'The card you pick replaces the one on screen, on every device.' : 'The next slide shows the card with the most votes. Pick a card here to show it instead.'}${projected ? ' If this screen is projected, the room can see this list.' : ''}</p>
+    <div class="wplist">
+      <button class="wpopt" data-p="-1" aria-pressed="${!ok}"><span class="wpb"><b>Let the vote decide</b>${Number.isInteger(auto) ? `<small>Right now: ${escH(cardName(vote, auto))} (${vw(counts[auto] || 0)})</small>` : ''}</span></button>
+      ${cs.map((c, i) => `<button class="wpopt" data-p="${i}" aria-pressed="${ok && chosen === i}">${c.kind === 'picture' && c.src ? `<img src="${escH(c.src)}" alt="">` : ''}<span class="wpb"><b>${escH(cardName(vote, i))} <span class="wpk">${KIND[c.kind] || 'Question'}</span></b><span>${escH(peek(c))}</span></span><small class="wpv">${vw(counts[i] || 0)}</small></button>`).join('')}
+    </div></div>`;
+  wrap.addEventListener('click', e => {
+    if (e.target === wrap) return close();
+    if (e.target.closest('[data-a="close"]')) return close();
+    const b = e.target.closest('[data-p]'); if (!b) return;
+    const p = +b.dataset.p; close(); onPick(p < 0 ? null : p);
+  });
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  function close() { document.removeEventListener('keydown', onKey); wrap.remove(); prev && prev.focus && prev.focus(); }
+  document.body.appendChild(wrap); (wrap.querySelector('.wpopt[aria-pressed="true"]') || wrap.querySelector('.wpopt')).focus();
 }
