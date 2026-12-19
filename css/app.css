@@ -642,3 +642,6 @@ svg.pic.shp{overflow:visible;pointer-events:none}
 .vh{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .hkeys{display:grid;gap:4px;margin-top:12px}.hkeys label{font-size:14px;font-weight:700;margin-top:6px}.hkeys input[type=range]{width:100%}
 .ccheck{margin:-4px 0 10px;color:var(--mute)}
+/* Home-screen remote: start screen */
+.rstart{padding-top:max(24px,env(safe-area-inset-top))}.rstart h1{font-size:28px;margin:8px 0 20px}
+.rstart .rscan,.rstart .rresume{width:100%;white-space:normal;text-align:center}.rstart .wordrow{margin-top:8px}.rwho{margin-top:28px}
