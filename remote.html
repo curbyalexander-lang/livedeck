@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>LiveDeck Remote</title>
+<!-- The presenter remote as a home-screen app. Open this page in Safari, then Share → Add to Home Screen. -->
+<link rel="manifest" href="remote.webmanifest">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Remote">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="media/icons/remote-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="media/icons/remote-192.png">
+<link rel="stylesheet" href="css/app.css?v=2.3">
+<script>window.LD_APP = 'remote'; if (!location.hash) history.replaceState(null, '', '#remote');</script>
+</head>
+<body>
+<div id="app"><p class="loading">Loading…</p></div>
+<script type="module" src="js/app.js?v=2.3"></script>
+</body>
+</html>

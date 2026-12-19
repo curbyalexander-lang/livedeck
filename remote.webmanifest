@@ -1,0 +1,15 @@
+{
+  "name": "LiveDeck Remote",
+  "short_name": "Remote",
+  "description": "Run a LiveDeck presentation from your phone or iPad: timer, notes, next slide, and big Next and Back buttons.",
+  "id": "remote.html",
+  "start_url": "remote.html#remote",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "media/icons/remote-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "media/icons/remote-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
