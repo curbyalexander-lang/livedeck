@@ -645,3 +645,30 @@ svg.pic.shp{overflow:visible;pointer-events:none}
 /* Home-screen remote: start screen */
 .rstart{padding-top:max(24px,env(safe-area-inset-top))}.rstart h1{font-size:28px;margin:8px 0 20px}
 .rstart .rscan,.rstart .rresume{width:100%;white-space:normal;text-align:center}.rstart .wordrow{margin-top:8px}.rwho{margin-top:28px}
+/* ---- wild card: numbered cards to vote on, then the winning card ---- */
+.wcards{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2.2cqi;width:100%}
+.wcards.n7,.wcards.n8{gap:1.6cqi}
+.wcard{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6cqi;width:17cqi;aspect-ratio:5/7;padding:1cqi;border:.45cqi solid var(--s-acc);border-radius:1.4cqi;background:var(--s-soft);box-shadow:0 .5cqi 1.2cqi color-mix(in srgb,var(--s-ink) 14%,transparent);text-align:center}
+.wcards.n5 .wcard,.wcards.n6 .wcard{width:13cqi}
+.wcards.n7 .wcard,.wcards.n8 .wcard{width:10.5cqi}
+.wnum{font-family:var(--s-hf);font-weight:700;font-size:7cqi;line-height:1}
+.wcards.n7 .wnum,.wcards.n8 .wnum{font-size:5cqi}
+.wnm{font-size:1.6cqi;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.wbar{display:block;width:80%;height:.8cqi;border-radius:.4cqi;background:color-mix(in srgb,var(--s-ink) 12%,var(--s-bg));overflow:hidden;margin-top:.4cqi}
+.wbar span{display:block;height:100%;background:var(--s-acc);transition:width .4s}
+.wct{font-size:1.8cqi;font-weight:700}.wct small{font-weight:400;color:var(--s-mute)}
+.wcard.lead{border-color:var(--s-hot);outline:.35cqi solid var(--s-hot);outline-offset:.35cqi}
+.wface .wl{text-align:center}
+.wflip{animation:wflip .7s cubic-bezier(.2,.8,.3,1)}
+@keyframes wflip{from{transform:perspective(160cqi) rotateY(85deg);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.wflip{animation:none}.wbar span{transition:none}}
+.wopt b{font-size:19px}
+/* choosing the card yourself */
+.wplist{display:grid;gap:6px;margin-top:10px;max-height:62vh;overflow:auto}
+.wpopt{display:flex;gap:10px;align-items:flex-start;width:100%;min-height:48px;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:#fff;color:#000;font:inherit;text-align:left;cursor:pointer}
+.wpopt:hover{border-color:#999}
+.wpopt[aria-pressed="true"]{border-color:#1d5fd1;background:#eaf1fd}
+.wpopt .wpb{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.wpopt .wpk{font-weight:400;font-size:13px;color:#555;margin-left:6px}
+.wpopt small,.wpopt .wpv{color:#555;font-size:14px}.wpopt .wpv{white-space:nowrap}
+.wpopt img{width:64px;height:48px;object-fit:cover;border-radius:4px;flex:none}
