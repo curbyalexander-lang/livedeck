@@ -3,6 +3,7 @@
 // LiveDeck through window.LiveDeck:
 //
 //   LiveDeck.mode       'stage' (big screen), 'phone' (audience), or 'edit' (authoring preview)
+//   LiveDeck.remote     true when this 'stage' copy is on your presenter remote (only you see it)
 //   LiveDeck.prompt     the slide's title text
 //   LiveDeck.config     this slide's Settings box (parsed as JSON if it is JSON, else plain text)
 //   LiveDeck.theme      { bg, ink, accent, highlight, headFont, bodyFont } – also CSS vars --bg --ink --accent --highlight --hf --bf
@@ -24,7 +25,7 @@ const liveVal = l => typeof l === 'string' ? parseVal(l) : (l ?? null); // custo
 const BOOT = `(function(){
 var init=__INIT__,subs=[],state=init.state||{};
 function post(m){try{parent.postMessage(m,'*')}catch(e){}}
-var LD={mode:init.mode,prompt:init.prompt,config:init.config,theme:init.theme,
+var LD={mode:init.mode,remote:!!init.remote,prompt:init.prompt,config:init.config,theme:init.theme,
  get state(){return state},
  submit:function(v){var s;try{s=JSON.stringify(v)}catch(e){console.error('LiveDeck.submit: value must be JSON');return false}
   if(s===undefined||s.length>${MAX}){console.error('LiveDeck.submit: value missing or too large');return false}post({ld:'submit',v:s});return true},
@@ -84,7 +85,7 @@ export function customType({ F, h1 }) {
       if (ctx.exporting) body = `<div class="exwidget"><span>Interactive activity</span><b>${esc(name)}</b></div>`;
       else if (!code) body = `<div class="ph">Choose a widget in the panel</div>`;
       else if (ctx.thumb) body = `<div class="ph">Widget: ${esc(name)}</div>`;
-      else body = `<iframe class="wframe" sandbox="allow-scripts" title="${esc(name)}" srcdoc="${esc(widgetDoc(code, { mode: ctx.mode === 'present' ? 'stage' : 'edit', prompt: s.prompt || '', config: parseConfig(s.config), theme: ctx.theme, state: stageState(ctx) }))}"></iframe>`;
+      else body = `<iframe class="wframe" sandbox="allow-scripts" title="${esc(name)}" srcdoc="${esc(widgetDoc(code, { mode: ctx.mode === 'present' ? 'stage' : 'edit', remote: !!ctx.remote, prompt: s.prompt || '', config: parseConfig(s.config), theme: ctx.theme, state: stageState(ctx) }))}"></iframe>`;
       return `${h1(s.prompt)}<div class="wbox">${body}</div>`;
     },
     after(s, root, ctx) {
