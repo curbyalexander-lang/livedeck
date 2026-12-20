@@ -85,6 +85,7 @@ A widget is a small web page: HTML, a `<style>` block, and a `<script>`. It runs
 | | |
 |---|---|
 | `LiveDeck.mode` | `'stage'` (big screen while presenting), `'phone'`, or `'edit'` (preview in the editor) |
+| `LiveDeck.remote` | `true` for the copy on your presenter remote (mode is also `'stage'` there). Use it for things only you should see, like answers or host buttons. |
 | `LiveDeck.prompt` | The slide's title |
 | `LiveDeck.config` | The slide's Settings box (parsed as JSON if it is JSON, otherwise text) |
 | `LiveDeck.theme` | The deck theme. CSS variables `--bg`, `--ink`, `--accent`, `--highlight`, `--hf` (heading font), `--bf` (body font) are also set. |
